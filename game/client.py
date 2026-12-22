@@ -1,4 +1,4 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
 import gc
@@ -302,6 +302,7 @@ class Game(ShowBase):
             wp = st.players.get(st.me); wp = wp and wp.wedges
             if room in q[3:5]: add(q[0], q[1], 1.15, "Close the door" if st.door[i] > .5 else "Pull out the wedge" if str(i) in e.get("wd", {}) else "Open the door" + (". X to wedge it" if wp else ""), lambda i=i: self.send(dict(k="door", i=i)), 1.9)
         for i in st.leaks: x, y, z, r = S.LEAKS[i]; add(x * .95, y, z, "Patch the leak", lambda i=i: self.start_job(work.Leak(self, i)), 2.2, r, .12)
+        if e.get("hw"): add(S.HATCH[0], S.HATCH[1], 2.05, "Hold the hatch shut", lambda: self.start_job(work.Hatch(self)), 1.6, S.CORRIDOR, .35)
         used = {p.hide for p in st.players.values()}
         for i, (x, y, _, q, k) in enumerate(S.HIDES):
             if i not in used and math.hypot(q[0] - me.x, q[1] - me.y) < 1.6: add(x, y, 1.1 if k == "locker" else .4, "Hide in the locker" if k == "locker" else "Hide under the bunk", lambda i=i: self.send(dict(k="hide", i=i)), 2.0, S.room_at(*q))
@@ -475,6 +476,25 @@ class Game(ShowBase):
         for i in range(m["n"]): self.taskMgr.doMethodLater(i * .42, lambda t, p=(m["x"], m["y"], 1.2): self.sfx("knock", p, 1, 1, 18) and None, "knock")
     def ev_scrape(self, m): self.sfx("scrape", (m["x"], (m["y"] + m["y2"]) / 2, 1.5), .9, 1, 18)
     def ev_porthole(self, m): self.st.port = m["i"]
+    def near_note(self, x, y, reach, s):
+        """Words for a sound, only for those who are close enough to know where it came from."""
+        if math.hypot(x - self.me.x, y - self.me.y) < reach and not self.me.dead: self.note(s)
+
+    def ev_window(self, m): q = S.PORTHOLES[m["i"]]; self.st.port = m["i"]; self.sfx("scrape", (q[0] * 3.5, q[1], 1.5), .9, .8, 18)
+    def ev_winhit(self, m):
+        q = S.PORTHOLES[m["i"]]; p = (q[0] * 3.4, q[1], q[2]); n = m["n"]; self.sfx("bash", p, 1, 1.25, 26); self.sfx("jar", p, .5 + .08 * n, .75 + .06 * n, 24); math.hypot(p[0] - self.me.x, p[1] - self.me.y) < 5 and self.shake(.18 + .03 * n)
+        if n in (1, 4): self.near_note(p[0], p[1], 11, ("Something hammers on the window in the {}." if n == 1 else "The glass in the {} is about to break.").format(S.ROOM_NAMES[q[3]].lower()))
+    def ev_winbreak(self, m):
+        q = S.PORTHOLES[m["i"]]; p = (q[0] * 3.3, q[1], q[2]); self.sfx("burst", p, 1, .8, 34); self.sfx("jar", p, 1, .6, 30); self.sfx("jar", p, 1, 1.3, 30); self.sfx("splash", p, 1, .9, 24); self.shake(.7 if math.hypot(p[0] - self.me.x, p[1] - self.me.y) < 5 else .25); self.view.steam(p[0], p[1], p[2], (-q[0] * 1.6, 0, 0), 24)
+        self.g.emit(70, p, (-q[0] * 3.2, 0, .6), .10, 1.3, (.55, .70, .70, .55), .012, 1.1, 0, 8.0, .01); self.near_note(p[0], p[1], 30, f"The window in the {S.ROOM_NAMES[q[3]].lower()} broke.")
+        self.taskMgr.doMethodLater(3.2, lambda t: self.st.phase == "night" and self.sfx("door_break", p, .9, 1.25, 26) and None, "shutter")
+    def ev_seep(self, m): q = S.ROOMS[m["r"]]; p = ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .2); self.sfx("groan", p, .8, .7, 16); self.near_note(p[0], p[1], 7, f"The water in the {S.ROOM_NAMES[m['r']].lower()} turns black.")
+    def ev_rise(self, m): self.sfx("pool_exit", (m["x"], m["y"], .1), .8, .75, 15)
+    def ev_hatch(self, m): self.sfx("scrape", (*S.HATCH, 2.2), 1, 1.2, 24); self.near_note(*S.HATCH, 12, "The hatch in the corridor is turning.")
+    def ev_hatchopen(self, m): self.sfx("door_open", (*S.HATCH, 2.2), 1, .7, 30); self.sfx("splash", (*S.HATCH, .2), .8, 1.1, 20); self.sfx("growl", (*S.HATCH, 2), .8, .9, 16); self.taskMgr.doMethodLater(3.05, lambda t: self.st.phase == "night" and self.sfx("bash", (*S.HATCH, .1), .9, .7, 18) and None, "land"); self.near_note(*S.HATCH, 12, "The hatch is open.")
+    def ev_driven(self, m):
+        w = m["w"]; q = S.PORTHOLES[m["i"]]; p = (q[0] * 3.5, q[1], 1.5) if w == "window" else (*S.HATCH, 2.3) if w == "hatch" else (0, self.me.y, 0); self.sfx("hiss" if w != "water" else "tenant_call", p, .9 if w != "water" else .5, .8, 20)
+        w != "water" and self.near_note(p[0], p[1], 7, "It let go of the window." if w == "window" else "The hatch is shut.")
     def ev_ram(self, m): self.sfx("ram", (m["x"], m["y"], 1), 1, 1, 40); self.sfx("groan", (m["x"], m["y"], 1), .8, 1, 30); self.shake(.75); self.view.flick = [1.0] * 7; [self.g.emit(5, (self.me.x + random.uniform(-1, 1), self.me.y + random.uniform(-2, 2), 2.2), (0, 0, -.2), .2, .1, (.5, .46, .4, .4), .012, 2.2, 0, 1.5, .02) for _ in range(5)]
     def ev_ventopen(self, m): v = min(S.VENTS, key=lambda v: abs(v[1] - self.me.y)); self.sfx("scrape", (v[0], v[1], 2.6), .6, 1.3)
     def ev_ventalarm(self, m): self.sfx("buzzer", (2.6, 2.4, 1.5), .9, 1, 22); self.note("Vent alarm. Something is in the ducts.")
@@ -595,7 +615,7 @@ class Game(ShowBase):
         if on: me.battery = max(0, me.battery - dt / (230 * (1 + .4 * s.up.get("battery", 0))))
         fl = 1.0 if on else 0.0
         if on and me.battery < .15: fl *= .45 + .35 * (math.sin(self.t * 23) * math.sin(self.t * 7.1) > -.3)
-        if on and not kc and self.near < 5.5 and mon[4] != M.PORTHOLE and random.random() < .16: fl *= random.uniform(.15, .8)
+        if on and not kc and self.near < 5.5 and mon[4] not in M.SEA and random.random() < .16: fl *= random.uniform(.15, .8)
         me.light = smooth(me.light, fl, 32, dt); rt = math.radians(me.p + 1.5 * math.sin(self.t * .8) * .3); hh = math.radians(me.h); me.beam = me.beam + (V(-math.sin(hh) * math.cos(rt), math.cos(hh) * math.cos(rt), math.sin(rt)) - me.beam) * (1 - math.exp(-16 * dt)); me.beam.normalize()
         # ---- telling the host
         self.send_t -= dt
@@ -605,10 +625,10 @@ class Game(ShowBase):
         self.camera_night(dt, post, mon, vis); me.hands = not me.dead and me.hide < 0 and not isinstance(self.job, work.Arm) and post.get("cctv", 0) == 0; s.arm_light = isinstance(self.job, work.Arm)
         self.view.update(dt, s, me, LMatrix4f(self.cam.getMat(self.render)))
         # ---- how afraid you are
-        sees = vis and self.near < 13 and S.sees(self.eye[0], self.eye[1], mon[0], mon[1], self.view.door) and mon[4] != M.PORTHOLE; front = False
+        sees = vis and self.near < 13 and S.sees(self.eye[0], self.eye[1], mon[0], mon[1], self.view.door) and mon[4] not in M.SEA; front = False
         if sees: a = math.degrees(math.atan2(-(mon[0] - me.x), mon[1] - me.y)); front = abs((a - me.h + 180) % 360 - 180) < 45
         tg = 0.0
-        if vis and mon[4] != M.PORTHOLE: tg = clamp(1.15 - self.near / 9) * (1 if sees else .45)
+        if vis and mon[4] not in M.SEA: tg = clamp(1.15 - self.near / 9) * (1 if sees else .45)
         if vis and mon[4] in (M.CHASE, M.SWIPE, M.GRAB) and mon[7] == s.me: tg = max(tg, .75)
         self.fear = smooth(self.fear, tg if not me.dead else 0, 3 if tg > self.fear else .7, dt)
         if front and self.near < 9 and not me.dead: self.sting()
@@ -624,7 +644,7 @@ class Game(ShowBase):
         me.beep -= dt
         if me.beep > 0: return
         me.beep = 1.3; h = math.radians(me.h); see = []
-        if mon and mon[4] not in (M.PORTHOLE,) and (mon[6] > .15 or mon[4] in (M.CLIMB, M.DROP, M.SWIPE, M.CHASE, M.BASH, M.SEARCH)): see.append((mon[0], mon[1], 1))
+        if mon and mon[4] not in M.SEA and (mon[6] > .15 or mon[4] in (M.CLIMB, M.DROP, M.SWIPE, M.CHASE, M.BASH, M.SEARCH, M.THROUGH, M.RISE, M.LOWER)): see.append((mon[0], mon[1], 1))
         see += [(p.x, p.y, 0) for p in s.players.values() if p.id != s.me and p.alive and p.hide < 0 and len(p.buf) > 1 and math.hypot(p.buf[-1][1] - p.buf[0][1], p.buf[-1][2] - p.buf[0][2]) > .06]; close = 99
         for x, y, k in see:
             dx, dy = x - me.x, y - me.y; d = math.hypot(dx, dy)
@@ -674,16 +694,18 @@ class Game(ShowBase):
         for i, f in enumerate(s.flares): L(f"f{i}", "flare_loop", (f["x"], f["y"], .2), .8, 1, 7)
         for i, f in enumerate(s.lures): L(f"r{i}", "bell_loop", (f["x"], f["y"], .2), .85 if f["a"] >= 1 else 0, 1.55, 24)
         if abs(self.current()) > .02: L("cur", "under_loop", None, .55 * abs(self.current())); L("cur2", "flood_loop", (4, me.y, 1), .5 * abs(self.current()), .7, 12)
+        if e.get("hw"): L("hatch", "servo_loop", (*S.HATCH, 2.2), min(1, .35 + abs(self.view.wd) * 6), .55 + .5 * e["hw"], 20)
+        if e.get("blk", -1) >= 0: q = S.ROOMS[e["blk"]]; L("blk", "bubble_loop", ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .1), 1, .55, 12)
         for r in e.get("gas", []): q = S.ROOMS[r]; L(f"g{r}", "leak_loop", ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .3), .45, .55, 9)
         if rm in e.get("gas", []) and not me.dead: L("gasp", "pant_loop", None, .45, .85)
         b = e.get("busy", {}); "sampler" in b and b["sampler"] != s.me and L("wat2", "bubble_loop", (-2.9, 12.6, 1), .6, 1.1, 6); "drill" in b and b["drill"] != s.me and L("drill", "drill_loop", (0, 11.4, .5), .8, 1, 16); "sonar" in b and b["sonar"] != s.me and L("tape", "tape_loop", (-2.6, 4.4, .9), .5, 1, 5); "arm" in b and b["arm"] != s.me and L("servo2", "servo_loop", (0, 17.4, 1.5), .4, 1, 7)
         if e.get("asc") is not None: L("bell", "bell_loop", (0, 0, 2), .45, 1, 20); L("bal", "ballast_loop", None, .4)
         if e.get("hu", 100) < 25 or e.get("o2", 100) < 15: L("alarm", "alarm_loop", (1.3, 4.3, 2), .55, 1, 20)
-        if vis: L("breath", "breath_loop", (mon[0], mon[1], 1.9 if mon[2] > -.5 else .3), .95 if mon[4] not in (M.PORTHOLE,) else .35, 1.0 + .25 * (mon[4] == M.CHASE), 6.5)
+        if vis: L("breath", "breath_loop", (mon[0], mon[1], 1.9 if mon[2] > -.5 else .3), .95 if mon[4] not in M.SEA else .35, 1.0 + .25 * (mon[4] == M.CHASE), 6.5)
         if me.stam < .45 and not me.dead: L("pant", "pant_loop", None, .55 * (1 - me.stam / .45) + .1)
         hb = 0 if me.dead else max(self.fear, .55 * (me.hide >= 0 and self.near < 8), clamp((40 - (s.players[s.me].hp if s.me in s.players else 100)) / 40)); self.hum += dt * (.95 + 1.15 * hb)
         if self.hum > 1: self.hum = 0; hb > .18 and self.sfx("heart1", None, .75 * hb, 1)
-        chase = vis and mon[4] in (M.CHASE, M.SWIPE, M.GRAB, M.BASH, M.KILL) and (mon[7] == s.me or self.near < 9) and not self.spectating(); A.song("dread", .55 if not chase else .15, .25); A.song("near", clamp(1.25 - self.near / 10) * .8 if vis and not chase and mon[4] != M.PORTHOLE else 0, .45); A.song("chase", .85 if chase else 0, 1.6 if chase else .35); A.update(dt, ear, hd, rm, self.view.door, .85 if self.kill_t and me.dead and self.t - self.kill_t > 1.7 and not self.spectating() else 0)
+        chase = vis and mon[4] in (M.CHASE, M.SWIPE, M.GRAB, M.BASH, M.KILL) and (mon[7] == s.me or self.near < 9) and not self.spectating(); A.song("dread", .55 if not chase else .15, .25); A.song("near", clamp(1.25 - self.near / 10) * .8 if vis and not chase and mon[4] not in M.SEA else 0, .45); A.song("chase", .85 if chase else 0, 1.6 if chase else .35); A.update(dt, ear, hd, rm, self.view.door, .85 if self.kill_t and me.dead and self.t - self.kill_t > 1.7 and not self.spectating() else 0)
 
     # ------------------------------------------------------------------------------ head-up display
     def make_hud(self):

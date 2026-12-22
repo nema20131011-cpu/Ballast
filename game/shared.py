@@ -1,9 +1,9 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
@@ -44,7 +44,7 @@ LAMPS = [  # x, y, z, room: ceiling lights
     (0.0, -4.3, 2.17, CORRIDOR), (0.0, 3.9, 2.17, CORRIDOR), (1.1, -10.4, 2.80, ENGINE), (0.9, -15.3, 2.80, ENGINE), (-2.0, -5.7, 2.38, QUARTERS),
     (-2.0, 3.0, 2.38, LISTEN), (1.95, -3.4, 2.38, LAB), (1.95, 4.6, 2.38, CONTROL), (0.0, 9.3, 2.80, BAY), (0.0, 14.0, 2.80, BAY)]
 PORTHOLES = [  # x side, y, z, room
-    (-1, -4.6, 1.5, QUARTERS), (-1, 1.5, 1.5, LISTEN), (1, -1.4, 1.5, LAB), (1, 6.9, 1.5, CONTROL), (1, 12.6, 1.5, BAY), (-1, 13.4, 1.5, BAY)]
+    (-1, -4.6, 1.5, QUARTERS), (-1, 1.5, 1.5, LISTEN), (1, -1.4, 1.5, LAB), (1, 6.5, 1.5, CONTROL), (1, 12.6, 1.5, BAY), (-1, 13.4, 1.5, BAY)]
 
 # solid furniture: x0, y0, x1, y1, height, kind (used for collision AND to build the 3D models)
 PROPS = [
@@ -86,6 +86,9 @@ LEAKS = [  # x, y, z, room: where the hull can crack
     (-3.35, -12.0, 1.7, ENGINE), (3.4, -9.2, 1.4, ENGINE), (1.0, -16.8, 1.8, ENGINE), (-3.4, -5.4, 1.5, QUARTERS), (-3.4, -0.6, 1.8, QUARTERS),
     (-3.4, 2.1, 1.7, LISTEN), (-3.4, 7.4, 1.4, LISTEN), (3.4, -5.1, 1.6, LAB), (3.4, -0.9, 1.4, LAB), (3.4, 0.7, 1.7, CONTROL), (3.4, 6.2, 1.5, CONTROL),
     (-3.4, 11.8, 1.6, BAY), (3.4, 11.7, 1.7, BAY), (-2.0, 16.5, 1.5, BAY)]
+HATCH = (0.0, 6.75)                                          # escape hatch in the corridor's ceiling
+WINDOW_LEAK = [min((i for i, l in enumerate(LEAKS) if l[3] == r), key=lambda i: abs(LEAKS[i][1] - y) + 9 * (LEAKS[i][0] * sd < 0)) for sd, y, _, r in PORTHOLES]      # where the water comes in when a window breaks
+WINDOW_BLOWS = 6                                             # so many blows and the glass is gone
 
 # things you can use: id -> (x, y, z, room, label)
 STATIONS = {
@@ -136,9 +139,9 @@ WATER = {  # id: (name, pay, note)
 # ------------------------------------------------------------------------------- what is new on which night
 FROM = dict(lure=2, sampler=3, tracker=4, scope=5, wedge=6, harpoon=7)
 NEW = {  # night: (what the crew gets, how it works), what the creature has learned
-    2: ("Noise maker", "On the supply shelf. Throw it with R. It rings, and the creature goes to look.", "It can hang from the ceiling and reach down from the vents."),
-    3: ("Water sampler", "In the sampling bay. A bottle of water counts as a specimen, and the pump is quiet.", "It can grab you. It also writes messages with your friends' names."),
-    4: ("Motion tracker", "Take it out with V. It shows what moves near you, but it beeps.", "It cuts the lights before it comes in."),
+    2: ("Noise maker", "On the supply shelf. Throw it with R. It rings, and the creature goes to look.", "It breaks windows to get in. Shine on it and it lets go. It also hangs from ceilings and reaches out of vents."),
+    3: ("Water sampler", "In the sampling bay. A bottle of water counts as a specimen, and the pump is quiet.", "It rises out of flooded rooms, so patch the leaks. It can grab you, and it writes messages with your friends' names."),
+    4: ("Motion tracker", "Take it out with V. It shows what moves near you, but it beeps.", "It opens the hatch in the corridor. Hold the wheel to keep it shut. It also cuts the lights before it comes in."),
     5: ("Microscope", "On the bench in the lab. A specimen you have studied counts as two.", "It breaks things in the engine room."),
     6: ("Door wedges", "On the supply shelf. Look at a closed door and press X. The door holds three times as long.", "Sometimes it only pretends to leave. It now takes three flares to drive it out."),
     7: ("Harpoon gun", "On the wall in the control room. One shot. A hit drives the creature out of the boat.", "It is faster now."),
@@ -390,5 +393,8 @@ TIPS = [
     "Dead crew can still tap on the camera speakers. Listen for them.",
     "If the intercom says something your crew would not say, do not answer.",
     "Count the drips.",
+    "Glass cracks before it breaks. Your flashlight reaches through it.",
+    "Black water does not reflect anything. Do not stand in it.",
+    "Two pairs of hands hold a hatch better than one.",
     "Current through the hull hurts anything that is holding on to it.",
 ]

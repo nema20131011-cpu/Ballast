@@ -1,4 +1,4 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -17,7 +17,7 @@ class Player:
         self.crouch = self.light = self.breath = self.held = False
         self.anim = 0                      # 0 normal, 1 working at a console
         self.hp = 100.0; self.alive = True; self.ready = False
-        self.item = None; self.flares = 0; self.bandages = 0; self.lures = 0; self.wedges = 0; self.gas = 0.0
+        self.item = None; self.flares = 0; self.bandages = 0; self.lures = 0; self.wedges = 0; self.gas = 0.0; self.holding = -9.0
         self.hide = None; self.station = None; self.struggle = 0; self.step = 0.0; self.lx = self.x; self.ly = self.y
         self.ping = 0; self.tap = 0.0; self.moved = 0.0
 
@@ -60,7 +60,7 @@ class World:
 
     # ------------------------------------------------------------------------------ a new night
     def reset(self):
-        self.time = 0.0
+        self.time = 0.0; self.broken = []                       # windows it has come through
         self.door_t = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0]; self.door = list(self.door_t)
         self.pool = self.pool_t = 0.0
         self.cap = 100 * (1 + .25 * self.up.get("cells", 0)); self.batt = self.cap * .8
@@ -80,7 +80,7 @@ class World:
         self.m = Monster(self)
         for i, p in enumerate(self.players.values()):
             p.x, p.y = S.SPAWNS[i % len(S.SPAWNS)]; p.hp = 100.0; p.alive = True; p.item = p.hide = p.station = None
-            p.held = p.breath = False; p.flares = 1; p.bandages = 0; p.lures = p.wedges = 0; p.gas = 0.0; p.anim = 0; p.lx, p.ly = p.x, p.y
+            p.held = p.breath = False; p.flares = 1; p.bandages = 0; p.lures = p.wedges = 0; p.gas = 0.0; p.holding = -9.0; p.anim = 0; p.lx, p.ly = p.x, p.y
         for _ in range(6): self.new_spec()
         for _ in range(3): self.new_contact()
         if S.has("harpoon", n): self.add_item("harpoon", "1", *S.RACK)
@@ -274,6 +274,10 @@ class World:
         x, y = S.collide(x, y, .1, self.door)
         if not S.sees(p.x, p.y, x, y, self.door): x, y = p.x, p.y
         self.flares.append(dict(x=round(x, 2), y=round(y, 2), t=20.0)); self.emit(dict(k="flare", x=round(x, 2), y=round(y, 2), p=p.id)); self.noise(x, y, 7)
+
+    def on_hold(self, p, m):
+        """Somebody holds the wheel of the hatch."""
+        if self.ok(p) and p.hide is None and self.m.state == "hatch" and math.hypot(S.HATCH[0] - p.x, S.HATCH[1] - p.y) < 1.7: p.holding = self.time; self.noise(p.x, p.y, 4, p)
 
     def on_lure(self, p, m):
         """Throws a ringing alarm clock as far as the room allows, at most six metres."""
@@ -568,7 +572,8 @@ class World:
         return dict(t=round(self.time, 1), b=round(self.batt, 1), cap=self.cap, g=self.gen, ht=round(self.heat), br=[int(v) for v in self.breaker], o2=round(self.o2, 1), fi=round(self.filter),
                     sc=self.scrub, pu=self.pump, fl=self.floods, hu=round(self.hull, 1), w=[round(v, 3) for v in self.flood], got=self.got, need=self.need, pay=self.pay,
                     st=self.stock, sh=round(self.shock_cd), asc=None if self.ascend is None else round(self.ascend, 1), busy=self.busy, ao=self.arm_out > 0,
-                    cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0, wd=self.wedge, gas=list(self.gas), wc=round(self.water_cd))
+                    cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0, wd=self.wedge, gas=list(self.gas), wc=round(self.water_cd),
+                    bw=self.broken, cr=[self.m.ph, self.m.blows] if self.m.state == "window" else None, blk=self.m.wet, hw=round(self.m.turn, 2))
 
     def snap(self):
         db = 0

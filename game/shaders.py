@@ -1,4 +1,4 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """All GLSL. The layout of the boat is baked in from shared.py so that light can pass through open doors only."""
 from . import shared as S
 
@@ -187,7 +187,7 @@ void main() {
 
 GLASS_F = COMMON + """
 in vec3 wp; in vec3 wn; in vec2 uv; in vec3 vt; flat in vec4 vm; out vec4 o; uniform vec4 glass;
-void main() { vec3 V = normalize(eye - wp), N = normalize(dot(wn, V) < 0.0 ? -wn : wn); float d = vnoise(wp * 9.0) * .6 + vnoise(wp * 31.0) * .4; vec3 c = lighting(wp, N, N, V, glass.rgb * (.4 + d), .12 + .25 * d, 0.0, 1.0, roomOf(eye) == 7 ? 7 : roomOf(wp - sign(wp.x) * vec3(.3, 0, 0) - vec3(0, wp.y > 16.0 ? .4 : 0.0, 0)), .05); float fr = pow(1.0 - max(dot(N, V), 0.0), 4.0); o = vec4(c, clamp(glass.a * (.5 + d) + fr * .35 + dot(c, vec3(.33)), 0.0, 1.0)); }
+void main() { vec3 V = normalize(eye - wp), N = normalize(dot(wn, V) < 0.0 ? -wn : wn); float d = vnoise(wp * 9.0) * .6 + vnoise(wp * 31.0) * .4; vec3 c = lighting(wp, N, N, V, glass.rgb * (.4 + d), .12 + .25 * d, 0.0, 1.0, roomOf(eye) == 7 ? 7 : roomOf(wp - sign(wp.x) * vec3(.3, 0, 0) - vec3(0, wp.y > 16.0 ? .4 : 0.0, 0)), .05); c = c * .06 / (.06 + dot(c, vec3(.33))); float fr = pow(1.0 - max(dot(N, V), 0.0), 4.0); o = vec4(c, clamp(glass.a * (.5 + d) + fr * .35 + dot(c, vec3(.33)), 0.0, 1.0)); }
 """
 
 SCREEN_F = """#version 330

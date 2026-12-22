@@ -53,6 +53,18 @@ In the lobby the host can go back to any night you have reached, with **Previous
 
 If you die, you are dead until the next night. You watch through the security cameras and can tap on their speakers to warn the others.
 
+## How it gets in
+
+| Way in | From night | What you hear or see | How to stop it |
+|---|---|---|---|
+| Moon pool | 1 | Splashing, bangs on the cover | Keep the cover closed when nobody needs it |
+| Vents | 1 | Scratching above you | You cannot, so listen for it |
+| Windows | 2 | It hammers on the glass, and cracks grow | Keep a flashlight on it |
+| Flooded rooms | 3 | The water turns black and bubbles | Patch the leaks or pump the room dry |
+| Hatch in the corridor | 4 | The wheel turns with a grinding sound | Hold the wheel shut, best with two people |
+
+The current through the hull works against all of them while it is still outside.
+
 ## Keys
 
 | Key | |

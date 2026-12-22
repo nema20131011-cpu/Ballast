@@ -478,6 +478,57 @@ def p_spear(m):
     for s in (-1, 1): m.tube([[s * .008, .62, .07], [s * .030, .55, .07]], [.006, .002], BARE, (.72, .72, .70), 6)
 
 
+def cracks(m, n, reach, seed):
+    """Thin splinters of light in the glass, in the xy plane."""
+    r = np.random.default_rng(seed); c = np.array([.045, -.03])
+    def line(p, q, w0, w1):
+        d = q - p; k = np.array([-d[1], d[0]]) / (np.linalg.norm(d) + 1e-9); z = r.uniform(0, .002); m.quad([*(p - k * w0), z], [*(q - k * w1), z], [*(q + k * w1), z], [*(p + k * w0), z], BARE, (.80, .92, .90), glow=.10)
+    ends = []
+    for i in range(n):
+        a = i * 2 * np.pi / n + r.uniform(-.25, .25); p = c.copy(); w = .0034; row = []
+        for j in range(5):
+            a += r.uniform(-.38, .38); q = p + np.array([np.cos(a), np.sin(a)]) * reach / 5 * r.uniform(.7, 1.25)
+            if np.linalg.norm(q) > .232: q *= .232 / np.linalg.norm(q)
+            line(p, q, w, w * .72); w *= .72; p = q; row.append(q)
+        ends.append(row)
+    for j in ((1, 3) if reach > .2 else (1,)):
+        for i in range(n):
+            if r.random() < .75: line(ends[i][j], ends[(i + 1) % n][j], .0016, .0012)
+
+
+def p_crack1(m): cracks(m, 6, .12, 3)
+def p_crack2(m): cracks(m, 9, .22, 4)
+def p_crack3(m): cracks(m, 14, .34, 5); cracks(m, 9, .20, 8)
+
+
+def p_shutter(m):
+    """Storm cover that falls over a broken window, facing +z."""
+    m.cyl([0, 0, -.015], [0, 0, .015], .262, PAINT, (.13, .14, .135), 28); m.torus(.225, .012, STEEL, GREY, 28, 6)
+    for a in (0, 90):
+        with m.at(0, 0, .015, rz=a + 20): m.box(-.24, -.028, 0, .24, .028, .022, STEEL, (.55, .55, .52), .004)
+    m.cyl([0, 0, .03], [0, 0, .062], .034, BARE, BRASS, 16)
+
+
+def p_hatch(m):
+    """Collar of the escape hatch, hanging from the ceiling, open side down at z = 0. Black inside."""
+    m.lathe([(.36, .004), (.385, 0), (.43, .0), (.44, .012), (.44, .20)], PAINT, (.36, .10, .07), 32); m.cyl([0, 0, .010], [0, 0, .014], .372, RUBBER, (.004, .004, .005), 28)
+    for a in np.arange(0, 360, 45): t = np.radians(a); m.cyl([np.cos(t) * .41, np.sin(t) * .41, -.012], [np.cos(t) * .41, np.sin(t) * .41, .004], .012, BARE, GREY, 8)
+
+
+def p_hatchlid(m):
+    """Hinge at the origin, the lid reaches along +x."""
+    m.cyl([.37, 0, -.030], [.37, 0, .006], .352, PAINT, (.50, .49, .44), 30); m.cyl([0, -.09, -.012], [0, .09, -.012], .020, STEEL, GREY, 10)
+    for a in (0, 60, 120):
+        with m.at(.37, 0, -.030, rz=a): m.box(-.33, -.022, -.018, .33, .022, 0, STEEL, (.50, .50, .47), .004)
+
+
+def p_hatchwheel(m):
+    """Hand wheel under the lid, turns around z."""
+    with m.at(0, 0, -.105): m.torus(.165, .0135, PAINT, (.62, .09, .06), 28, 8)
+    for a in (0, 120, 240): t = np.radians(a); m.tube([[0, 0, -.085], [np.cos(t) * .08, np.sin(t) * .08, -.100], [np.cos(t) * .165, np.sin(t) * .165, -.105]], .009, PAINT, (.62, .09, .06), 8)
+    m.cyl([0, 0, -.115], [0, 0, -.02], .024, BARE, BRASS, 14)
+
+
 def p_rack(m):
     """Wall rack for the harpoon gun, the wall is at x = 0."""
     m.box(0, -.42, -.16, .022, .48, .16, PAINT, (.36, .10, .07), .006)

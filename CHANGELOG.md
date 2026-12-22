@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+- The creature has three new ways in. You can hear each one coming, and you can stop it.
+  - Windows, from night 2: it hammers on the glass until it breaks and squeezes through. Keep a flashlight on it and it lets go. A broken window lets water in until somebody patches the leak, and a steel cover closes it for the rest of the night.
+  - Flooded rooms, from night 3: the water turns black and it rises out of it. Patch the leaks or pump the water out.
+  - The hatch in the corridor ceiling, from night 4: the wheel turns, then it climbs down head first. Hold the wheel shut. Two people are much faster than one. Do not stand under it.
+- An open moon pool is still the easiest way in for it, but no longer the only one it uses.
+- The current through the hull also drives it off a window, the hatch and a flooded room.
+- You can see through the window glass when you shine at it.
+- Fixed: the window in the control room was only a ring on the wall.
+
 ## 1.2.1
 
 - The host can choose the night in the lobby, with Previous and Next beside the night's name: any night the crew has reached. Playing an old night again does not lose progress.

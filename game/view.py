@@ -1,4 +1,4 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """Everything that moves or changes in the boat: doors, lockers, screens, the arm, water, items, bodies, hands and lights."""
 import math
 import random
@@ -98,7 +98,13 @@ class View:
         self.water = []
         for i, (x0, y0, x1, y1, _) in enumerate(S.ROOMS): w0, w1 = (x0 - .22 if x0 < -2 else x0 - .06), (x1 + .22 if x1 > 2 else x1 + .06); p = g.quad(w1 - w0, y1 - y0 + .2, d, g.sh_water); p.setPos((w0 + w1) / 2, (y0 + y1) / 2, 0); p.setShaderInput("wat", (1, 1, .45, 0)); g.blend(p, "transparent", 5); p.hide(); self.water.append(p)
         self.pool = g.quad(1.7, 1.7, d, g.sh_water); self.pool.setPos(0, 11.4, -.42); self.pool.setShaderInput("wat", (1.6, .6, .80, 0)); g.blend(self.pool, "transparent", 4)
-        for sd, y, z, _ in S.PORTHOLES: a = math.asin((z - 1) / 3.6); p = g.quad(.5, .5, d, g.sh_glass); p.setPos(sd * (3.6 * math.cos(a) + .06), y, 1 + 3.6 * math.sin(a) + .02); p.setHpr(-90 * sd, 90, 0); p.setShaderInput("glass", (.10, .13, .12, .20)); g.blend(p, "transparent", 6)
+        for sd, y, z, _ in S.PORTHOLES: a = math.asin((z - 1) / 3.6); p = g.quad(.5, .5, d, g.sh_glass); p.setPos(sd * (3.6 * math.cos(a) + .06), y, 1 + 3.6 * math.sin(a) + .02); p.setHpr(-90 * sd, 90, 0); p.setShaderInput("glass", (.012, .017, .016, .20)); g.blend(p, "transparent", 6)
+        self.panes = []; self.shutters = []; self.cr = [0] * len(S.PORTHOLES)
+        for sd, y, z, _ in S.PORTHOLES:
+            a = math.asin((z - 1) / 3.6); x = sd * 3.6 * math.cos(a); row = []
+            for i in (1, 2, 3): c = g.part(f"crack{i}"); c.setPos(x + sd * .045, y, z + .02); c.setHpr(-90 * sd, 90, 0); c.setTwoSided(True); c.hide(); row.append(c)
+            c = g.part("shutter"); c.setPos(x - sd * .022, y, z); c.setHpr(-90 * sd, 90 + math.degrees(a), 0); c.hide(); self.panes.append(row); self.shutters.append([c, 1.0])
+        hx, hy = S.HATCH; self.hatch = g.part("hatch"); self.hatch.setPos(hx, hy, 2.15); self.lid = d.attachNewNode("lid"); self.lid.setPos(hx - .37, hy, 2.15); g.part("hatchlid", self.lid); self.wheel = g.part("hatchwheel", self.lid); self.wheel.setPos(.37, 0, -.03); self.turn = 0.0; self.lidv = 0.0; self.wd = 0.0
         p = g.quad(1.6, 1.6, d, g.sh_glass); p.setPos(0, 16.70, 1.85); p.setHpr(0, 90, 0); p.setShaderInput("glass", (.10, .13, .12, .16)); g.blend(p, "transparent", 6)
         # the claw arm
         self.arm_l = [g.part("link"), g.part("link")]; self.wrist = g.part("wrist"); self.fingers = [g.part("finger", self.wrist) for _ in range(3)]; self.arm = [0.0, 20.0, .6, 0.0, 0]; self.arm_v = [0.0, 20.0, .6, 0.0]; self.jaw = None; self.jaw_id = 0; self.wrist.setScale(1.5)
@@ -239,7 +245,8 @@ class View:
         self.spark = [s for s in self.spark if s[3] > 0]; c = self.level[S.CONTROL]; pts.append(dict(pos=(2.55, 4.6, 1.4), col=(.16 * c, .24 * c, .22 * c), room=S.CONTROL, range=3)); c = self.level[S.LISTEN]; pts.append(dict(pos=(-2.62, 3.74, 1.2), col=(.10 * c, .26 * c, .14 * c), room=S.LISTEN, range=2.5)); pts.sort(key=lambda p: (p["pos"][0] - cp.x) ** 2 + (p["pos"][1] - cp.y) ** 2 - 60 * (p["range"] > 8)); g.points = pts[:6]
         # water
         flood = env.get("w", [0] * 7); self.fl = [smooth(a, b, 1.5, dt) for a, b in zip(getattr(self, "fl", flood), flood)]
-        for i, n in enumerate(self.water): z = self.fl[i]; (n.show(), n.setZ(z), n.setShaderInput("wat", (.8, 1, min(.62, .15 + z * 1.6), 0))) if z > .012 else n.hide()
+        bk = env.get("blk", -1); up = S.room_at(mon[0], mon[1]) if mon and mon[4] == M.RISE else -1; self.blk = [smooth(b, 1.0 if i in (bk, up) else 0.0, .9 if i in (bk, up) else .5, dt) for i, b in enumerate(getattr(self, "blk", [0.0] * 7))]
+        for i, n in enumerate(self.water): z = self.fl[i]; (n.show(), n.setZ(z), n.setShaderInput("wat", (.8 + .9 * self.blk[i], 1 - .97 * self.blk[i], rig.lerp(min(.62, .15 + z * 1.6), .97, self.blk[i]), 0))) if z > .012 else n.hide()
         for i, s in st.leaks.items():
             x, y, z, r = S.LEAKS[i]; sd = (-1 if x > 0 else 1, 0) if abs(x) > 3 else (0, 1 if y < 0 else -1); x, y = (x - .05 * -sd[0], y) if sd[0] else (x, y); k = 3 if self.r.random() < .5 + s else 1; g.emit(k * 2, (x, y, z), (sd[0] * 3.4 * (.5 + s), sd[1] * 3.4 * (.5 + s), .7), .012, .20, (.30, .36, .37, .40), .0075, .85, 0, 6.5, self.fl[r] if r < 7 else 0); self.steam(x + sd[0] * .15, y + sd[1] * .15, z, (sd[0] * .9, sd[1] * .9, 0), 1) if self.r.random() < .06 else None
         self.extras(dt, st, me, cam, night, room)
@@ -263,9 +270,9 @@ class View:
             if mon[7] == st.me and st.me in st.players and not me.dead and mon[4] != M.KILL: look = tuple(cp)
             elif mon[4] == M.KILL: look = None
             elif mon[7] >= 0: look = (mon[8], mon[9], 1.45)
-            elif mon[4] == M.PORTHOLE: look = tuple(cp) if room == S.PORTHOLES[st.port][3] else (0, S.PORTHOLES[st.port][1], 1.5)
+            elif mon[4] in M.SEA: look = tuple(cp) if room == S.PORTHOLES[st.port][3] else (0, S.PORTHOLES[st.port][1], 1.5)
             r = min(6, S.room_at(mon[0], mon[1])); T.update(dt, mon[0], mon[1], mon[2], mon[3], mon[4], mon[5], look, S.ROOMS[r][4], bool(mon[10]))
-            if mon[4] in (M.CLIMB, M.CLING, M.EXIT_POOL) or self.r.random() < .06: q = T.world("spine1"); g.emit(1 if self.r.random() < .5 else 0, (q.x, q.y, q.z), (0, 0, 0), .12, .1, (.6, .7, .7, .30), .0045, 1.0, 0, 9.0, .01)
+            if mon[4] in (M.CLIMB, M.CLING, M.EXIT_POOL, M.RISE, M.THROUGH) or self.r.random() < .06: q = T.world("spine1"); g.emit(1 if self.r.random() < .5 else 0, (q.x, q.y, q.z), (0, 0, 0), .12, .1, (.6, .7, .7, .30), .0045, 1.0, 0, 9.0, .01)
         elif not T.np.isHidden(): T.show(False)
         # your own hands and light
         H = self.hands; H.np.setShaderInput("team", V(*TEAM[(st.me or 0) % 6]))
@@ -286,6 +293,18 @@ class View:
         for i in [i for i in self.wedges if i not in wd]: self.wedges.pop(i).removeNode()
         for i, s in wd.items():
             if i not in self.wedges: x, y, ax = S.DOORS[int(i)][:3]; p = self.wedges[i] = g.part("wedge"); p.setScale(1.25); p.setPos(x + (.10 * s if ax == "x" else .14), y + (.10 * s if ax == "y" else .14), .005); p.setH((0 if s > 0 else 180) if ax == "y" else (-90 if s > 0 else 90))
+        # windows: cracks that grow with every blow, and a steel cover over the ones that are gone
+        cr = env.get("cr") if n else None; gone = env.get("bw", []) if n else []
+        for i, row in enumerate(self.panes):
+            k = 0 if i in gone else max(self.cr[i], (cr[1] + 1) // 2 if cr and cr[0] == i else 0) if n else 0; k = min(3, k); self.cr[i] = k
+            for j, c in enumerate(row): c.show() if j == k - 1 else c.hide()
+            c = self.shutters[i]; busy = st.mon and st.mon[4] == M.THROUGH and abs(st.mon[1] - S.PORTHOLES[i][1]) < .3 and st.mon[0] * S.PORTHOLES[i][0] > 0 and st.mon[5] < 3.0
+            if i in gone and not busy: c[0].show(); c[1] = min(1.0, c[1] + dt * 5); c[0].setZ(S.PORTHOLES[i][2] + .55 * (1 - c[1]) ** 2)
+            else: c[0].hide(); c[1] = 0.0
+        # the hatch: the wheel follows what the host says, the lid falls open when it comes through
+        hw = env.get("hw", 0) if n else 0; v = self.turn; self.turn = smooth(self.turn, hw, 5, dt); self.wheel.setH(self.turn * 1080); op = st.mon and (st.mon[4] == M.LOWER or self.lidv > .5 and st.mon[4] != M.HIDDEN and math.hypot(st.mon[0] - S.HATCH[0], st.mon[1] - S.HATCH[1]) < 1.3); self.lidv = smooth(self.lidv, 1.0 if op else 0.0, 9 if op else 4, dt); self.lid.setR(96 * self.lidv); self.wd = (self.turn - v) / max(dt, 1e-3)
+        if (hw > .55 or self.lidv > .3) and self.r.random() < dt * (60 if op else 9): a = self.r.random() * 6.28; g.emit(1, (S.HATCH[0] + .34 * math.cos(a), S.HATCH[1] + .34 * math.sin(a), 2.12), (0, 0, -.4), .02, .1, (.34, .40, .42, .40), .006, 1.0, 0, 8.0, .01)
+        if n and env.get("blk", -1) >= 0 and self.r.random() < dt * 26: q = S.ROOMS[env["blk"]]; g.emit(2, (self.r.uniform(q[0] + .3, q[2] - .3), self.r.uniform(q[1] + .3, q[3] - .3), self.fl[env["blk"]] + .01), (0, 0, .5), .05, .15, (.02, .02, .025, .9), .014, .7, 0, 5.0, self.fl[env["blk"]])
         ids = {id(f) for f in st.lures}
         for i in [i for i in self.lures if i not in ids]: self.lures.pop(i).removeNode()
         for f in st.lures:
@@ -329,5 +348,5 @@ class View:
         for i in list(self.items): self.items.pop(i).removeNode()
         for i in list(self.spec): self.spec.pop(i).removeNode()
         for b in self.crew.values(): b.torch.removeNode(); b.remove()
-        self.inside(-1); [p.removeNode() for d in (self.wedges, self.lures) for p in d.values()]; self.wedges.clear(); self.lures.clear(); self.rack.hide(); self.tracker.hide()
+        self.inside(-1); [p.removeNode() for d in (self.wedges, self.lures) for p in d.values()]; self.wedges.clear(); self.lures.clear(); self.rack.hide(); self.tracker.hide(); self.cr = [0] * len(S.PORTHOLES); self.blk = [0.0] * 7; self.turn = self.lidv = 0.0
         self.crew = {}; self.ten.show(False); self.arm = [0.0, 20.0, .6, 0.0, 0]

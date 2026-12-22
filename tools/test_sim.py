@@ -9,7 +9,12 @@ from game.monster import bearing
 HAS = getattr(S, "has", lambda k, n: False)                  # older versions have no unlocks
 class Bot:
     gear = True
-    def __init__(s, w, pid, skill): s.w, s.id, s.skill = w, pid, skill; s.job = None; s.t = 0; s.path = []; s.goal = None; s.replan = 0; s.stam = 1; s.wait = 0; s.r = random.Random(pid * 77 + int(skill * 100)); s.stuck = 0; s.hid = 0
+    def __init__(s, w, pid, skill): s.w, s.id, s.skill = w, pid, skill; s.job = None; s.t = 0; s.path = []; s.goal = None; s.replan = 0; s.stam = 1; s.wait = 0; s.r = random.Random(f"{pid} {skill} {w.m.quiet} {w.event_t}"); s.stuck = 0; s.hid = 0
+    def awake(s, m):
+        """Nobody hears everything: three times out of four somebody goes to look."""
+        k = (m.visits, m.state)
+        if getattr(s.crew[0], "heard", (0, 0))[0] != k: s.crew[0].heard = k, s.r.random() < .75
+        return s.crew[0].heard[1]
     def do(self, k, **a): self.w.handle(self.id, dict(k=k, **a))
     def step(s, dt):
         w = s.w; p = w.players[s.id]
@@ -30,6 +35,12 @@ class Bot:
             if s.gear and d > 3 and getattr(p, "lures", 0) and s.r.random() < dt * 2 * s.skill: s.do("s", x=p.x, y=p.y, h=bearing(p.x - m.x, p.y - m.y) + 60, p=0, f=2); s.do("lure")
             if s.job is None or s.job[0] != "flee":
                 c = [(math.hypot(q[3][0] - p.x, q[3][1] - p.y) - 1.2 * math.hypot(q[3][0] - m.x, q[3][1] - m.y), i) for i, q in enumerate(S.HIDES)]; s.job = ("flee", min(c)[1]); s.path = []
+        if s.gear and not danger and m.state in ("window", "hatch") and m.t > 4.5 and s.awake(m) and s is min((b for b in s.crew if w.players[b.id].alive and w.players[b.id].hide is None), key=lambda b: math.hypot(w.players[b.id].x - m.x, w.players[b.id].y - m.y) if m.state == "window" else math.hypot(w.players[b.id].x, w.players[b.id].y - S.HATCH[1]), default=None):
+            if p.station: s.do("exit")
+            s.job = None; q = S.PORTHOLES[m.ph]
+            if m.state == "hatch": s.go(p, S.HATCH, 2.1, dt, fl) and s.do("hold")
+            elif s.go(p, (q[0] * 2.0, q[1]), 2.1, dt, fl) and S.room_at(p.x, p.y) == q[3]: s.do("s", x=p.x, y=p.y, h=bearing(q[0] * 3.5 - p.x, q[1] - p.y), p=0, f=2)
+            return
         gas = getattr(w, "gas", {}); r = S.room_at(p.x, p.y)
         if gas and not danger:                                    # nobody works in gas: out into the corridor, and wait for the air to clear
             if r in gas:
@@ -125,7 +136,7 @@ def night(a):
             for b in bots: b.step(dt)
             states[w.m.state] += dt; modes.add(w.m.mode); low["o2"] = min(low["o2"], w.o2); low["batt"] = min(low["batt"], w.batt); w.snap() if N % 20 == 0 else 0
             assert all(-1 < f < 2 for f in w.flood) and w.m.inside in (True, False)
-            if w.m.inside and w.m.state not in ("climb", "exit", "vents", "kill"): assert S.room_at(w.m.x, w.m.y) < 7, (w.m.state, w.m.x, w.m.y)
+            if w.m.inside and w.m.state not in ("climb", "exit", "vents", "kill", "through"): assert S.room_at(w.m.x, w.m.y) < 7, (w.m.state, w.m.x, w.m.y)
             if w.m.inside and first is None: first = round(w.time)
         for to, m in w.out:
             ev[m["k"]] += 1
@@ -146,4 +157,4 @@ if __name__ == "__main__":
             print(f"night {n} crew {k}: won {sum(r['won'] for r in q)}/{len(q)} ends {[r['t'] for r in q]} got {[r['got'] for r in q][:4]} need {q[0]['need']} first in {[r['first'] for r in q]} visits {[r['visits'] for r in q]}")
             print("    deaths", collections.Counter(d[0] for r in q for d in r["died"]), "min o2 %d batt %d hull %d" % (min(r["low"]["o2"] for r in q), min(r["low"]["batt"] for r in q), min(r["hull"] for r in q)))
     for r in R: tot += r["ev"]; st += r["st"]; modes |= r["modes"]
-    print("events", dict(tot)); print("states", {k: round(v) for k, v in st.items()}); print("modes never used", set(range(20)) - modes, "worst ms/step %.2f" % max(r["ms"] for r in R))
+    print("events", dict(tot)); print("states", {k: round(v) for k, v in st.items()}); print("modes never used", set(range(24)) - modes, "worst ms/step %.2f" % max(r["ms"] for r in R))

@@ -1,4 +1,4 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """Movement of the two bodies. Nothing here is a recorded animation: feet and hands take hold of the floor, walls or ceiling,
 two-bone inverse kinematics bends the limbs, and every value passes through a smoothing filter, so no pose ever snaps."""
 import math
@@ -40,9 +40,9 @@ class Body:
         else: v = v + ((V(target) if vec else target) - v) * (1 - math.exp(-rate * dt))
         self.val[key] = v; return v
 
-    def set_root(self, x, y, z, h):
-        m = LMatrix4f.identMat()
-        if abs(self.tiltx) > .01: m = LMatrix4f.rotateMat(self.tiltx, V(1, 0, 0))
+    def set_root(self, x, y, z, h, thin=1.0):
+        m = LMatrix4f.scaleMat(thin, 1, 1)
+        if abs(self.tiltx) > .01: m = m * LMatrix4f.rotateMat(self.tiltx, V(1, 0, 0))
         if self.flip > .001: m = m * LMatrix4f.rotateMat(180 * self.flip, V(0, 1, 0))
         self.root = m * LMatrix4f.rotateMat(h, V(0, 0, 1)) * LMatrix4f.translateMat(x, y, z); self.inv = LMatrix4f(self.root); self.inv.invertInPlace()
 
@@ -135,9 +135,14 @@ class Tenant(Body):
         if mode == M.PORTHOLE: rz = z - 2.42
         elif mode == M.VENTARM: self.flip = self.val["flip"] = 1.0; rz = ceiling + 2.16 - 1.0 * ease(mt / .5) * (1 - ease((mt - 1.7) / .6)) + .75
         elif cling: rz = ceiling
-        self.set_root(x, y, s("rz", rz, 30 if mode in (M.CLIMB, M.EXIT_POOL, M.EXIT_VENT, M.DROP) else 12), h); br = math.sin(t * 1.5)
+        elif mode == M.WINDOW: rz = z - 2.42
+        self.tiltx = 0.0; rx, ry, rh, thin = x, y, h, 1 - .45 * (1 - ease((mt - 1.9) / .7)) if mode == M.THROUGH else 1.0
+        if mode == M.LOWER:                                        # head first through the hatch, then its legs swing down along the corridor, and it turns round
+            k = ease((mt - 2.45) / .75); u = math.pi * (1 - k); self.tiltx = -math.degrees(u); self.flip = self.val["flip"] = 0.0; c = lerp(lerp(ceiling + 1.35, ceiling - .10, ease(mt / 1.9)), 1.2, k); rh = h + 180 * (1 - ease((mt - 3.35) / .7)); a = math.radians(rh)
+            rx, ry, rz = x + math.sin(a) * math.sin(u) * 1.2, y - math.cos(a) * math.sin(u) * 1.2, c - math.cos(u) * 1.2; self.val["rz"] = rz
+        self.set_root(rx, ry, s("rz", rz, 30 if mode in (M.CLIMB, M.EXIT_POOL, M.EXIT_VENT, M.DROP, M.RISE, M.WINDOW, M.THROUGH) else 12), rh, thin); br = math.sin(t * 1.5)
         # overall posture
-        hunch = corr * .85 + .15; hz, pit, neck, yaw, roll, fwd = 1.30 - .27 * hunch, 6 + 34 * hunch, -4 - 12 * hunch, 0.0, 0.0, -.04 - .16 * hunch; op = 0.0; arms = None; feet = True; rate = 8.0; hdp = -12.0; grab = None
+        hunch = corr * .85 + .15; hz, pit, neck, yaw, roll, fwd = 1.30 - .27 * hunch, 6 + 34 * hunch, -4 - 12 * hunch, 0.0, 0.0, -.04 - .16 * hunch; op = 0.0; arms = None; feet = True; rate = 8.0; hdp = -12.0; grab = None; flat = 0.0
         bob = math.sin(t * sp * 3.3) * min(.03, sp * .012)
         if mode == M.CREEP: hz -= .16; pit += 18; neck -= 14; arms = (V(-.34, .52, 1.22 + .05 * br), V(.34, .60, 1.34 - .05 * br))
         elif mode in (M.CHASE, M.FLEE): hz, pit, neck, fwd, rate = .88 + .05 * math.sin(t * 13), 66 + 6 * math.sin(t * 13 + 1.2), -38, -.42, 11; op = .38 + .2 * math.sin(t * 9); hdp = -26; yaw = 7 * math.sin(t * 6.5)
@@ -157,6 +162,17 @@ class Tenant(Body):
         elif mode == M.LOOK: yaw = 14 * math.sin(t * .5)
         elif mode == M.DROP: k = 1 - ease((mt - .7) / 1.0); hz -= .45 * k; pit += 40 * k; neck -= 25 * k; arms = (V(-.42, .5, lerp(1.1, .10, k)), V(.42, .5, lerp(1.1, .10, k))) if k > .05 else None; feet = mt > .5
         elif mode == M.PORTHOLE: hz, pit, neck, fwd = 1.34, 6, -6 + 4 * math.sin(t * .7), 0; arms = (V(-.42, .52, 2.30 + .03 * br), V(.40, .52, 2.52 - .03 * br)); feet = False; yaw = 5 * math.sin(t * .43); roll = 7 * math.sin(t * .31); hdp = 0; op = .5 * ease((mt - 5.5) / 1.5)
+        elif mode == M.WINDOW:
+            u = ((mt - 1.8) / 2.2) % 1 if mt > 1.8 else mt / 1.8 * .5 + .5; w = ease((u - .55) / .30) * (1 - ease((u - .945) / .05)); hit = u < .22; hz, fwd = 1.34, .10 * hit - .16 * w; pit, neck, hdp = 6 - 10 * w + 6 * hit, -6, 0; feet = False; yaw = -26 * w + 8 * hit; rate = 24; op = .25 + .55 * w
+            arms = (V(-.20, .40, 2.30 + .03 * br), V(lerp(.08, .46, w), lerp(.47, -.14, w), lerp(2.42, 2.80, w)))
+        elif mode == M.THROUGH:                                    # flat as a plank through the hole, down the wall on its hands, and only then upright
+            k = ease((mt - 2.7) / 1.5); d = ease((mt - 1.75) / .9); hz = lerp(lerp(1.50, .72, d), hz, k); pit = lerp(lerp(88, 100, d), pit, k); up = ease((mt - 1.45) / .5); neck = lerp(12 - 58 * up, neck, k); hdp = lerp(-30 * up, hdp, k); fwd *= k; feet = mt > 2.75; rate = 18; op = .75 * ease((mt - 1.55) / .35) * (1 - k); flat = 1 - d; wx = math.copysign(3.42, x); roll = 9 * math.sin(t * 9) * (1 - d)
+            if mt < 1.7: arms = tuple(V(sg * .15, self.inv.xformPoint(V(wx, y, 1.5)).y, 1.50 + .05 * sg) for sg in (-1, 1))
+            elif k < .8: arms = (V(-.34, .86 - .3 * k, lerp(.95, .06, d) + .5 * k), V(.34, .98 - .4 * k, lerp(1.05, .06, d) + .5 * k))
+        elif mode == M.RISE: k = ease((mt - 3.0) / 1.0); neck = lerp(36, neck, k); pit = lerp(4, pit, k); hdp = lerp(30, hdp, k); hz = lerp(1.32, hz, k); arms = (V(-.27, .04, .62 + .3 * k), V(.27, .04, .62 + .3 * k)) if k < .9 else None; feet = z > -.12; rate = 10
+        elif mode == M.LOWER:
+            k = ease((mt - 2.5) / .7); land = ease((mt - 3.05) / .12) * (1 - ease((mt - 3.2) / .5)); hz = 1.34 - .42 * land; pit = 4 + 30 * land; neck = -4 - 20 * land; fwd = 0; yaw = 46 * math.sin((mt - .6) * 2.4) * ease((mt - .7) / .4) * (1 - k); feet = mt > 3.05; rate = 16; op = .7 * ease((mt - 1.3) / .3) * (1 - ease((mt - 2.2) / .4))
+            arms = (V(-.34, .10, 2.55 - .2 * math.sin(t * 2)), V(.34, .16, 2.70 + .1 * math.sin(t * 2.3))) if k < .5 else (V(-.42, .5, 1.1 - .9 * land), V(.42, .5, 1.1 - .9 * land))
         elif mode == M.VENTARM: arms = (V(-.3, .1, 1.7), V(.10, .12, 3.10 + .06 * math.sin(t * 14))); feet = False; pit = 0
         elif mode in (M.CLIMB, M.EXIT_POOL):
             k = ease((mt - 2.2) / 1.4) if mode == M.CLIMB else 1 - ease(mt / .7); hz = lerp(1.05, hz, k); pit = lerp(46, pit, k); neck = lerp(-34, neck, k); feet = z > -.35
@@ -164,17 +180,17 @@ class Tenant(Body):
             rate = 14
         elif mode == M.EXIT_VENT: k = ease(mt / .7); arms = (V(-.20, .12, lerp(1.4, 3.05, k)), V(.20, .12, lerp(1.4, 3.15, ease((mt - .15) / .7)))); pit *= 1 - k; neck *= 1 - k; hz = lerp(hz, 1.34, k); feet = z < .3; rate = 12
         hz = s("hz", hz + bob, rate); pit = s("pit", pit + 1.6 * br, rate); neck = s("neck", neck, rate); yaw = s("yaw", yaw, rate); roll = s("roll", roll, rate); fwd = s("fwd", fwd, rate); self.open = s("open", max(0, op), 16 if mode in (M.SCREAM, M.SWIPE) else 9)
-        p, q = self.p, self.q; p["hips"] = V(0, fwd, hz); self.fk("hips", euler(-pit * .30, yaw * .15, roll * .3)); self.fk("spine1", euler(-pit * .22, yaw * .2)); self.fk("spine2", euler(-pit * .24, yaw * .3, roll * .4)); self.fk("chest", euler(-pit * .24 + br * 1.2, yaw * .35)); self.fk("neck", euler(-neck * .9 - 12, 0, roll))
+        p, q = self.p, self.q; p["hips"] = V(0, fwd, hz); b = 1 - s("flat", flat, 14); self.fk("hips", euler(-pit * (1 - .70 * b), yaw * .15, roll * .3)); self.fk("spine1", euler(-pit * .22 * b, yaw * .2)); self.fk("spine2", euler(-pit * .24 * b, yaw * .3, roll * .4)); self.fk("chest", euler(-pit * .24 * b + br * 1.2, yaw * .35)); self.fk("neck", euler(-neck * .9 - 12, 0, roll))
         # the head finds you on its own, a little later than the body
         ly = lp = 0.0
-        if look is not None and mode not in (M.CLIMB, M.EXIT_POOL, M.EXIT_VENT, M.VENTARM):
+        if look is not None and mode not in (M.CLIMB, M.EXIT_POOL, M.EXIT_VENT, M.VENTARM, M.LOWER, M.THROUGH) and not (mode == M.RISE and mt < 3.0):
             l = self.inv.xformPoint(V(*look)) - V(0, .3 + fwd, hz + .8); ly = max(-75, min(75, math.degrees(math.atan2(-l.x, l.y)))); lp = max(-50, min(40, math.degrees(math.atan2(l.z, math.hypot(l.x, l.y)))))
         elif mode in (M.LOOK, M.WALK): u = t * .37; ly = 55 * math.sin(u * 2.1) * ease(abs(math.sin(u)) * 1.6); lp = 8 * math.sin(u * 3.3)
         ly = s("ly", ly, 6); lp = s("lp", lp, 6); tw = math.sin(t * 23) * 1.5 * (math.sin(t * .9) > .86); self.fk("neck2", euler(-neck * .55 + (pit * .30 if not grab else 0), ly * .45, tw)); hq = euler(hdp + lp, ly + tw * 2, s("tilt", 14 * math.sin(t * .23) * (mode in (M.LOOK, M.CREEP, M.SEARCH, M.PORTHOLE)), 3))
         a = self.par["head"]; self.p["head"] = p[a] + q[a].xform(self.rest["head"] - self.rest[a]); q["head"] = hq * quat(V(0, 0, 1), yaw * .3); lag = s("hq", V(hdp + lp, ly, 0), 12); d = V(0, 1, 0); o = self.open * 58
         for n, sx, sz in (("petalUL", -1, 1), ("petalUR", 1, 1), ("petalDL", -1, -1), ("petalDR", 1, -1)): self.fk(n, quat(V(sz * .75, 0, -sx * .75).normalized(), o * (1.0 if sz > 0 else 1.15) + .8 * math.sin(t * 2.2 + sx)))
         # it does not fit under this ceiling: sink until the head does
-        if not cling and mode not in (M.PORTHOLE, M.VENTARM, M.EXIT_VENT, M.CLIMB, M.EXIT_POOL):
+        if not cling and mode not in (M.PORTHOLE, M.VENTARM, M.EXIT_VENT, M.CLIMB, M.EXIT_POOL, M.WINDOW, M.THROUGH, M.RISE, M.LOWER):
             over = s("over", max(0.0, p["head"].z + .17 + .16 * self.open - (ceiling - z)), 20)
             for n in ("hips", "spine1", "spine2", "chest", "neck", "neck2", "head", "petalUL", "petalUR", "petalDL", "petalDR"): p[n] = p[n] - V(0, 0, over)
         # arms
@@ -189,9 +205,10 @@ class Tenant(Body):
             self.fk("th" + sd, euler(curl * .5, 0, sg * 8))
             # legs
             if feet and not (mode in (M.CLIMB, M.EXIT_POOL) and z < -.2): tf = self.plant("f" + sd, V(sg * (.15 if not quad else .24), (-.02 if sg < 0 else .06) + (-.62 if quad else 0) + fwd * .5, .22), dt, .52 if quad else .30 + min(.2, sp * .1), .15 if quad else max(.24, .46 - sp * .08), .17, ("fR" if sd == "L" else "fL",))
+            elif mode == M.THROUGH: q0 = self.inv.xformPoint(V(math.copysign(3.55, x), y, 1.52)); tf = V(sg * .07, min(-.35, max(-1.15, q0.y)), lerp(1.50, .5, ease((mt - 2.2) / .5))); self.steps.pop("f" + sd, None)
             else: tf = V(sg * .16, -.15 + .12 * math.sin(t * 2.4 + sg), hz - 1.05 + .06 * math.sin(t * 3 + sg)); self.steps.pop("f" + sd, None)
             tf = s("k" + sd, tf, 30); self.limb("leg" + sd, "shin" + sd, "foot" + sd, tf, V(sg * (.18 if not quad else .7), 1, 0)); st = self.steps.get("f" + sd); k = math.sin(math.pi * st["t"]) if st and st["t"] < 1 else 0; q["foot" + sd] = euler(-38 * k if feet else -50, 0, 0); self.p["toe" + sd] = p["foot" + sd] + q["foot" + sd].xform(self.rest["toe" + sd] - self.rest["foot" + sd]); q["toe" + sd] = euler(20 * k, 0, 0)
-        self.apply(); self.strands(dt); g = .02 + (.35 if mode in (M.SCREAM, M.KILL) else .05 if mode == M.PORTHOLE else 0) + (.12 if rage else 0); self.np.setShaderInput("look", (min(1, self.open * 2.5), s("wet", 1.0 if mode in (M.CLIMB, M.PORTHOLE) else .45, .06), s("eye", g, 5), float(rage)))
+        self.apply(); self.strands(dt); g = .02 + (.35 if mode in (M.SCREAM, M.KILL) else .20 if mode == M.WINDOW else .05 if mode in M.SEA else 0) + (.12 if rage else 0); self.np.setShaderInput("look", (min(1, self.open * 2.5), s("wet", 1.0 if mode in (M.CLIMB, M.PORTHOLE, M.WINDOW, M.THROUGH, M.RISE) else .45, .06), s("eye", g, 5), float(rage)))
 
 
 # ------------------------------------------------------------------------------------------------ the crew

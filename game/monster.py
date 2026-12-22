@@ -1,4 +1,4 @@
-# Ballast 1.2.1
+# Ballast 1.3.0
 """The Tenant. Runs only on the host. It lives outside, comes in, learns, and leaves when it is hurt or bored."""
 import math
 import random
@@ -6,7 +6,8 @@ import random
 from . import shared as S
 
 # what the body is doing; clients animate from this
-HIDDEN, PORTHOLE, CLIMB, LOOK, WALK, CHASE, BASH, SWIPE, KILL, DROP, SHIELD, FLEE, SEARCH, CLING, EXIT_POOL, EXIT_VENT, VENTARM, GRAB, CREEP, SCREAM = range(20)
+HIDDEN, PORTHOLE, CLIMB, LOOK, WALK, CHASE, BASH, SWIPE, KILL, DROP, SHIELD, FLEE, SEARCH, CLING, EXIT_POOL, EXIT_VENT, VENTARM, GRAB, CREEP, SCREAM, WINDOW, THROUGH, RISE, LOWER = range(24)
+SEA = (PORTHOLE, WINDOW)                                     # it is still on the other side of the hull
 
 
 def turn(a, b, step):
@@ -39,6 +40,9 @@ class Monster:
         self.checked = {}; self.drip = 0.0; self.told = 0.0
         self.entry = None; self.swim = 0.0
         self.visits = 0; self.faked = False
+        self.ph = 0; self.blows = 0; self.glare = 0.0                # at a window
+        self.wet = -1                                               # the flooded room it is coming up in
+        self.turn = 0.0                                             # how far the hatch is unscrewed
 
     # ------------------------------------------------------------------------------ helpers
     def set(self, mode, state=None):
@@ -115,7 +119,7 @@ class Monster:
         else: self.burn = max(0, self.burn - dt * .5)
 
     def flare(self, x, y):
-        if not self.inside or self.state in ("kill", "climb", "exit", "drop", "goaway"): return
+        if not self.inside or self.state in ("kill", "climb", "exit", "drop", "goaway", "through", "rise", "lower"): return
         if math.hypot(x - self.x, y - self.y) < 4.5 and S.sees(self.x, self.y, x, y, self.w.door) and self.state != "flee":
             if self.state == "grab": self.release()
             self.scares += 1; self.ev("hiss", x=self.x, y=self.y); self.target = None
@@ -126,8 +130,8 @@ class Monster:
 
     def shock(self):
         """Current through the hull. Works while it is touching the outside, the cover or the ducts."""
-        if self.state in ("out", "cover", "vents", "ventarm", "porthole", "climb"):
-            near = self.state != "out" or self.menace > 40
+        if self.state in ("out", "cover", "vents", "ventarm", "porthole", "climb", "window", "seep", "hatch", "letgo"):
+            near = self.state != "out" or self.menace > 40; self.wet = -1; self.turn = 0.0
             self.set(HIDDEN, "out"); self.inside = False; self.z = 0; self.menace = 0 if near else self.menace * .5
             self.next_act = self.r.uniform(28, 45) if near else self.next_act
             if near: self.ev("scream", n=self.r.randint(1, 3), far=1)
@@ -201,26 +205,93 @@ class Monster:
         if look: self.look_t += dt
         if self.t > 9 or self.look_t > 2.2:
             if self.look_t > 2.2 and self.r.random() < .6: self.ev("knock", x=q[0] * 3.5, y=q[1], n=1)
-            self.look_t = 0; self.set(HIDDEN, "out"); self.menace += 4
+            self.look_t = 0; self.set(PORTHOLE, "letgo"); self.menace += 4
+
+    def s_letgo(self, dt):
+        """Pushes itself off the hull and sinks out of the light."""
+        k = 1 if self.x > 0 else -1; self.x += k * dt * (.4 + 3 * self.t); self.z -= dt * 1.1 * self.t
+        if self.t > 1.5: self.z = 0; self.set(HIDDEN, "out")
 
     # -- getting in
     def enter(self):
         n = self.w.night; self.visits += 1; self.scares = 0; self.stay = 0; self.checked = {}; self.rage = self.burn = 0
-        if self.w.pool > .4 or n < 2 or self.r.random() < .35: way = "pool"
-        else: way = "vent"
-        if self.visits == 2 and n == 1 and self.r.random() < .5: way = "vent"
-        self.entry = way
+        # five ways in; the one it used last is less likely, and an open moon pool is still the easiest
+        ways = dict(pool=8.0 if self.w.pool > .4 else 2.0); whole = [i for i in range(len(S.PORTHOLES)) if i not in self.w.broken]; wet = self.leaking() if n >= 3 else []
+        if n >= 2 or self.visits == 2: ways["vent"] = 3.0
+        if n >= 2 and whole: ways["window"] = 3.5
+        if wet: ways["water"] = 5.0
+        if n >= 4: ways["hatch"] = 3.5
+        if self.entry in ways: ways[self.entry] *= .3
+        way = self.entry = self.r.choices(list(ways), list(ways.values()))[0]
         if n >= 4 and self.r.random() < .75:                                                    # the lights go out before it comes
             for r in {max(range(6), key=lambda i: self.heat[i] * self.r.uniform(.6, 1.4)), S.CORRIDOR}: self.w.trip(r)
         if way == "pool":
             self.x, self.y, self.z = S.POOL[0], S.POOL[1], -1.8
             if self.w.pool > .4: self.climb()
             else: self.set(HIDDEN, "cover"); self.cover = self.r.uniform(11, 15) + 3 * self.w.up.get("bolts", 0); self.bang = .5
+        elif way == "window":
+            self.ph = max(whole, key=lambda i: (1 + self.heat[S.PORTHOLES[i][3]] / (1 + max(self.heat)) * 3) * self.r.random()); q = S.PORTHOLES[self.ph]
+            self.x, self.y, self.z, self.h = q[0] * 4.35, q[1], q[2], 90 * q[0]; self.blows = 0; self.glare = 0.0; self.bang = 1.8; self.set(WINDOW, "window"); self.ev("window", i=self.ph)
+        elif way == "water": self.wet = max(wet, key=lambda r: self.heat[r] * self.r.uniform(.5, 1.5)); self.set(HIDDEN, "seep"); self.ev("seep", r=self.wet)
+        elif way == "hatch": self.turn = .12; self.set(HIDDEN, "hatch"); self.ev("hatch")
         else:
             self.set(HIDDEN, "vents"); self.duct = [self.r.randrange(len(S.VENTS)) for _ in range(self.r.randint(2, 4))]
             c = sorted(range(len(S.VENTS)), key=lambda i: -self.heat[S.VENTS[i][2]] * self.r.uniform(.5, 1.5))
             self.duct.append(c[0]); self.bang = 1.0; self.ev("ventopen")
             if self.w.up.get("trap"): self.ev("ventalarm")
+
+    def leaking(self, deep=.08): return [r for r in range(6) if self.w.flood[r] > deep and any(S.LEAKS[i][3] == r for i in self.w.leaks)]
+
+    def driven(self, way):
+        """The crew kept it out. It is back before long, but somewhere else."""
+        self.ev("driven", w=way, i=self.ph, r=self.wet); self.wet = -1; self.turn = 0.0; self.inside = False; self.menace *= .8; self.next_act = self.r.uniform(6, 13)
+        if way == "window": self.set(PORTHOLE, "letgo")
+        else: self.set(HIDDEN, "out"); self.z = 0
+
+    def s_window(self, dt):
+        """Hammers on the glass. A flashlight held on it drives it off."""
+        q = S.PORTHOLES[self.ph]; self.bang -= dt
+        lit = any(p.light and p.hide is None and S.room_at(p.x, p.y) == q[3] and math.hypot(p.x - q[0] * 3.3, p.y - q[1]) < 5.5 and abs((bearing(q[0] * 3.5 - p.x, q[1] - p.y) - p.h + 180) % 360 - 180) < 16 for p in self.alive())
+        self.glare = self.glare + dt if lit else max(0.0, self.glare - dt * .5)
+        if self.glare > 1.5 + .12 * min(10, self.w.night): return self.driven("window")
+        if self.bang < 0:
+            self.blows += 1; self.bang = 2.2; self.ev("winhit", i=self.ph, n=self.blows); self.w.env_t = 0
+            if self.blows >= S.WINDOW_BLOWS:
+                self.w.broken.append(self.ph); self.ev("winbreak", i=self.ph); k = S.WINDOW_LEAK[self.ph]; self.w.leaks.pop(k, None); self.w.open_leak(k, 1.0); self.w.noise(q[0] * 3, q[1], 14)
+                self.inside = True; self.x, self.z = q[0] * 5.2, 0; self.set(THROUGH, "through")
+
+    def s_through(self, dt):
+        """Folds itself through a hole that is much too small for it."""
+        q = S.PORTHOLES[self.ph]; k = min(1, max(0, self.t / 3.4)); self.x = q[0] * (5.2 - 3.0 * k * k * (3 - 2 * k)); self.y = q[1]
+        if self.t > 4.4: self.begin()
+
+    def s_seep(self, dt):
+        """The water of a flooded room turns black first."""
+        if self.wet not in self.leaking(.035): return self.driven("water")
+        if self.t > 8:
+            x0, y0, x1, y1, _ = S.ROOMS[self.wet]; ps = self.alive(); best = None
+            for _ in range(14):                                                                        # not on top of somebody, but not far from them either
+                i, j = S.free_cell(self.r.uniform(x0 + .5, x1 - .5), self.r.uniform(y0 + .5, y1 - .5), True); x, y = S.X0 + i * S.CELL, S.Y0 + j * S.CELL; d = min((math.hypot(p.x - x, p.y - y) for p in ps), default=9); v = abs(d - 2.6) + (9 if d < 1.2 else 0)
+                if S.room_at(x, y) == self.wet and (best is None or v < best[0]): best = v, x, y
+            if best is None: return self.driven("water")
+            self.x, self.y = best[1:]; self.z = -2.2; self.wet = -1; self.inside = True; n = min(ps, key=self.dist, default=None); self.h = bearing(n.x - self.x, n.y - self.y) if n else 0; self.set(RISE, "rise"); self.ev("rise", x=self.x, y=self.y)
+
+    def s_rise(self, dt):
+        k = min(1, max(0, (self.t - .3) / 3.2)); self.z = -2.2 * (1 - k * k * (3 - 2 * k))
+        if self.t > 4.2: self.z = 0; self.begin()
+
+    def s_hatch(self, dt):
+        """Unscrews the hatch from outside. Everybody who holds the wheel turns it back."""
+        hold = [p for p in self.alive() if self.w.time - p.holding < .5]
+        self.turn += dt * (1 / (15 + 3 * self.w.up.get("bolts", 0)) - len(hold) / 8.5)
+        if self.turn <= 0: return self.driven("hatch")
+        if self.turn >= 1:
+            self.inside = True; self.x, self.y, self.z, self.h = *S.HATCH, 0, 180.0; self.set(LOWER, "lower"); self.ev("hatchopen")
+            for p in self.alive():
+                if self.dist(p) < .9 and p.hide is None: self.w.hurt(p, 30, "claw", self.x, self.y)
+
+    def s_lower(self, dt):
+        if self.t > 4.3: self.turn = 0.0; self.begin()
 
     def s_cover(self, dt):
         self.cover -= dt; self.bang -= dt
