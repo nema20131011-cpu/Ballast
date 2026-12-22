@@ -1,4 +1,4 @@
-# Ballast 1.2.0
+# Ballast 1.2.1
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -35,7 +35,7 @@ class World:
         self.save_path = save_path
         self.players = {}
         self.phase = "lobby"; self.phase_t = 0.0
-        self.night = 1; self.money = 0; self.up = {}; self.best = 0
+        self.night = self.top = 1; self.money = 0; self.up = {}         # top: the furthest night this crew has reached
         self.out = []                      # (player id or None for everybody, message)
         self.result = None
         self.load()
@@ -45,14 +45,14 @@ class World:
     def load(self):
         try:
             with open(self.save_path, encoding="utf8") as f: d = json.load(f)
-            self.night = int(num(d.get("night"), 1, 999, 1)); self.money = int(num(d.get("money"), 0, 10 ** 7))
+            self.night = self.top = int(num(d.get("night"), 1, 999, 1)); self.money = int(num(d.get("money"), 0, 10 ** 7))
             self.up = {k: int(num(v, 0, S.SHOP[k][2])) for k, v in d.get("up", {}).items() if k in S.SHOP}
         except (OSError, ValueError, TypeError, AttributeError): pass
 
     def save(self):
         if not self.save_path: return
         try:
-            with open(self.save_path + ".tmp", "w", encoding="utf8") as f: json.dump(dict(night=self.night, money=self.money, up=self.up), f)
+            with open(self.save_path + ".tmp", "w", encoding="utf8") as f: json.dump(dict(night=self.top, money=self.money, up=self.up), f)
             os.replace(self.save_path + ".tmp", self.save_path)
         except OSError: pass
 
@@ -121,7 +121,7 @@ class World:
                     leaks=self.leaks, result=self.result, env=self.env(), alive=p.alive)
 
     def roster(self):
-        self.emit(dict(k="roster", p=[[p.id, p.name, p.alive] for p in self.players.values()], night=self.night, money=self.money, up=self.up,
+        self.emit(dict(k="roster", p=[[p.id, p.name, p.alive] for p in self.players.values()], night=self.night, top=self.top, money=self.money, up=self.up,
                        phase=self.phase, need=S.quota(self.night, max(1, len(self.players)))))
 
     # ------------------------------------------------------------------------------ small rules
@@ -222,6 +222,11 @@ class World:
         if p.id != min(self.players) or self.phase not in ("lobby", "result"): return
         self.reset(); self.phase = "descent"; self.phase_t = 0.0; self.result = None
         self.roster(); self.emit(dict(k="descent", night=self.night, items=list(self.items.values()), spec=self.spec, contacts=self.contacts, need=self.need))
+
+    def on_choose(self, p, m):
+        """The host chooses which night to play: any that the crew has reached."""
+        if p.id != min(self.players) or self.phase not in ("lobby", "result"): return
+        self.night = int(num(m.get("n"), 1, self.top, self.night)); self.roster()
 
     def on_buy(self, p, m):
         k = m["i"]; name, price, top, _ = S.SHOP[k]; n = self.up.get(k, 0); cost = price * (n + 1)
@@ -553,7 +558,7 @@ class World:
         if won: bonus = 80 + 30 * self.night + 25 * len(alive); total = self.pay + bonus; self.money += total
         self.result = dict(won=won, why=why, night=self.night, pay=self.pay, bonus=bonus, total=total, got=self.got, need=self.need, alive=alive,
                            dead=[p.name for p in self.players.values() if not p.alive], hull=round(self.hull), found=self.found)
-        if won: self.night += 1
+        if won: self.night += 1; self.top = max(self.top, self.night)
         self.phase = "result"; self.phase_t = 0; self.save(); self.emit(dict(k="result", r=self.result))
         for p in self.players.values(): p.alive = True; p.held = False; p.hide = p.item = p.station = None
         self.busy = {}; self.roster()

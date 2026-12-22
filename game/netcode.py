@@ -1,4 +1,4 @@
-# Ballast 1.2.0
+# Ballast 1.2.1
 """Networking. TCP for things that must arrive, UDP for positions (with TCP as the fallback).
 Messages are plain JSON: nothing that arrives from the network is ever run as code."""
 import json
@@ -133,7 +133,7 @@ class Host(threading.Thread):
             while name in names: name = f"{base[:13]} {i}"; i += 1
             self.next_token += 7919; c.token = str(self.next_token); c.out += pack(dict(k="token", tk=c.token)); self.world.join(c.pid, name)
         elif k == "ping": c.out += pack(dict(k="pong", t=m.get("t")))
-        elif k == "udpok": c.udpok = True
+        elif k == "udpok": c.udpok = bool(m.get("ok", 1))
         else: self.world.handle(c.pid, m)
 
     def lose(self, c):
@@ -174,7 +174,7 @@ class Client:
     """One player's line to the host. poll() returns the messages that arrived."""
     def __init__(self, addr, port, name):
         self.name = name; self.q = queue.Queue(); self.error = None; self.ok = False; self.addr = (addr, port); self.token = None; self.ping = 0; self.last_q = 0
-        self.closed = False; self.lock = threading.Lock(); self.udp_seen = False; self.pt = 0.0; self.sent_ok = False
+        self.closed = False; self.lock = threading.Lock(); self.udp_seen = False; self.pt = 0.0; self.sent_ok = False; self.told = False; self.ut = 0.0
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self):
@@ -193,7 +193,8 @@ class Client:
                     try:
                         m = json.loads(self.u.recv(65536).decode("utf8"))
                         if isinstance(m, dict) and m.get("k") == "n":
-                            if not self.sent_ok: self.sent_ok = True; self.send(dict(k="udpok"))
+                            self.ut = time.monotonic()
+                            if not self.sent_ok or not self.told: self.sent_ok = self.told = True; self.send(dict(k="udpok"))
                             self.push(m)
                     except (OSError, ValueError): pass
                 if self.s in r:
@@ -205,6 +206,7 @@ class Client:
                         elif k == "pong": self.ping = int((time.monotonic() - float(m["t"])) * 1000)
                         elif k == "n": self.push(m)
                         else: self.q.put(m)
+                if self.told and time.monotonic() - self.ut > 1.2: self.told = self.sent_ok = False; self.send(dict(k="udpok", ok=0))       # UDP went quiet: the host sends over TCP again until it is back
                 if self.token and time.monotonic() - self.pt > 1: self.pt = time.monotonic(); self.send(dict(k="ping", t=self.pt)); self.state(dict(k="hi"))
         except (OSError, ValueError, KeyError, TypeError):
             if not self.closed: self.error = self.error or "The connection to the host was lost."

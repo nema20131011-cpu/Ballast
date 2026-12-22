@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- The host can choose the night in the lobby, with Previous and Next beside the night's name: any night the crew has reached. Playing an old night again does not lose progress.
+- Fixed: when the fast connection (UDP) of a player stopped in the middle of a night, everything froze for that player. The game now goes on over the other connection.
+
 ## 1.2.0
 
 - The name above a person has the colour of that person.

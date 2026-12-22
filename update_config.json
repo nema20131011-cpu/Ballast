@@ -18,7 +18,7 @@
     {
       "path": "game/client.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/client.py",
-      "min_size_bytes": 35370
+      "min_size_bytes": 35384
     },
     {
       "path": "game/gfx.py",
@@ -33,7 +33,7 @@
     {
       "path": "game/netcode.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/netcode.py",
-      "min_size_bytes": 6584
+      "min_size_bytes": 6753
     },
     {
       "path": "game/rig.py",
@@ -43,7 +43,7 @@
     {
       "path": "game/screens.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/screens.py",
-      "min_size_bytes": 10119
+      "min_size_bytes": 10299
     },
     {
       "path": "game/shaders.py",
@@ -58,7 +58,7 @@
     {
       "path": "game/sim.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/sim.py",
-      "min_size_bytes": 17775
+      "min_size_bytes": 17973
     },
     {
       "path": "game/skeletons.py",

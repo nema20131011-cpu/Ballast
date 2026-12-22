@@ -1,4 +1,4 @@
-# Ballast 1.2.0
+# Ballast 1.2.1
 """The pages outside the night itself: menu, joining, lobby, settings, descent, result. Plain words on black, left aligned."""
 import math
 import random
@@ -99,9 +99,11 @@ class Screens:
         elif self.name == "result" and not self.key: pass
 
     def draw_lobby(self):
-        g, s = self.g, self.g.st; key = str((s.night, s.money, s.up, s.need, [(p.id, p.name) for p in s.players.values()]))
+        g, s = self.g, self.g.st; key = str((s.night, s.top, s.money, s.up, s.need, [(p.id, p.name) for p in s.players.values()]))
         if key == self.key: return
-        self.open("lobby"); self.key = key; from .client import cave; from .view import TEAM; c, d = cave(s.night); a, b = s.need; self.title(f"Night {s.night}"); self.text(f"{c}, {d} meters down", self.x, .67, .054, DIM); self.text(f"The company wants {a} specimens and {b} recording{'s' * (b > 1)}.", self.x, .575, .048); s.night in S.NEW and self.text(f"New tonight: {S.NEW[s.night][0].lower()}", self.x, .505, .048, GREEN); y = .41; first = min(s.players, default=0); self.text("Crew", self.x, y, .054, BONE, "bold")
+        self.open("lobby"); self.key = key; from .client import cave; from .view import TEAM; c, d = cave(s.night); a, b = s.need; self.title(f"Night {s.night}"); self.text(f"{c}, {d} meters down", self.x, .67, .054, DIM); self.text(f"The company wants {a} specimens and {b} recording{'s' * (b > 1)}.", self.x, .575, .048); s.night in S.NEW and self.text(f"New {'tonight' if s.night == s.top else 'in this night'}: {S.NEW[s.night][0].lower()}", self.x, .505, .048, GREEN); y = .41; first = min(s.players, default=0); self.text("Crew", self.x, y, .054, BONE, "bold")
+        if s.me == first and s.top > 1:                       # the host may go back to any night the crew has reached
+            for t, n, x in (("Previous", s.night - 1, .56), ("Next", s.night + 1, .86)): self.button(t, self.x + x, .765, lambda n=n: g.send(dict(k="choose", n=n)), .052, 1 <= n <= s.top)
         for i, p in sorted(s.players.items()): y -= .068; Rect(self.ui, self.x, y + .002, self.x + .016, y + .034, TEAM[i % 6] + (1,)); self.text(p.name + (" is the host" if i == first and len(s.players) > 1 else ""), self.x + .04, y, .048)
         if g.host and not g.host.solo:
             y -= .13; ad = netcode.my_addresses(); self.text("Friends join with this address", self.x, y, .054, BONE, "bold")

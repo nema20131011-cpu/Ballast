@@ -1,4 +1,4 @@
-# Ballast 1.2.0
+# Ballast 1.2.1
 """Everything that moves or changes in the boat: doors, lockers, screens, the arm, water, items, bodies, hands and lights."""
 import math
 import random

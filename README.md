@@ -49,6 +49,8 @@ If you survive, the next night brings something new. The descent tells you how i
 
 The creature learns new things as well.
 
+In the lobby the host can go back to any night you have reached, with **Previous** and **Next** beside the night's name. Your progress stays.
+
 If you die, you are dead until the next night. You watch through the security cameras and can tap on their speakers to warn the others.
 
 ## Keys

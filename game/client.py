@@ -1,4 +1,4 @@
-# Ballast 1.2.0
+# Ballast 1.2.1
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
 import gc
@@ -36,7 +36,7 @@ class Player:
 
 class State:
     """The client's copy of the world."""
-    def __init__(self): self.players = {}; self.me = None; self.phase = "menu"; self.demo = False; self.night = 1; self.money = 0; self.up = {}; self.need = (2, 1); self.result = None; self.wipe()
+    def __init__(self): self.players = {}; self.me = None; self.phase = "menu"; self.demo = False; self.night = self.top = 1; self.money = 0; self.up = {}; self.need = (2, 1); self.result = None; self.wipe()
     def wipe(self):
         self.lures = []; self.cur = [0.0, 0]; self.ping = []
         self.tape = {}; self.tuned = None        # how much of each signal is already recorded, and where the hydrophone was left
@@ -360,7 +360,7 @@ class Game(ShowBase):
             if i not in s.players: s.players[i] = Player(i, n)
             s.players[i].name = n; s.players[i].alive = a
         for i in [i for i in s.players if i not in ids]: del s.players[i]
-        s.night, s.money, s.up, s.need = m["night"], m["money"], m["up"], m["need"]
+        s.night, s.top, s.money, s.up, s.need = m["night"], m["top"], m["money"], m["up"], m["need"]
         if s.phase in ("lobby", "result"): self.screens.refresh()
 
     def ev_bye(self, m): self.leave(True, str(m.get("why", "The host closed the boat."))[:200])

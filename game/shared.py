@@ -1,9 +1,9 @@
-# Ballast 1.2.0
+# Ballast 1.2.1
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
