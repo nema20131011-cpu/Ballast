@@ -7,7 +7,7 @@ import threading
 import time
 import urllib.request
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 TITLE = "Ballast"
 HERE = os.path.dirname(os.path.abspath(__file__))
 

@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -17,7 +17,7 @@ class Player:
         self.crouch = self.light = self.breath = self.held = False
         self.anim = 0                      # 0 normal, 1 working at a console
         self.hp = 100.0; self.alive = True; self.ready = False
-        self.item = None; self.flares = 0; self.bandages = 0
+        self.item = None; self.flares = 0; self.bandages = 0; self.lures = 0; self.wedges = 0; self.gas = 0.0
         self.hide = None; self.station = None; self.struggle = 0; self.step = 0.0; self.lx = self.x; self.ly = self.y
         self.ping = 0; self.tap = 0.0; self.moved = 0.0
 
@@ -69,6 +69,9 @@ class World:
         self.hull = 100.0; self.leaks = {}; self.flood = [0.0] * 7
         self.items = {}; self.next_item = 1; self.busy = {}
         self.stock = dict(flare=2 + self.up.get("flare", 0) + len(self.players) // 2, medkit=1 + self.up.get("medkit", 0) + len(self.players) // 3, filter=4)
+        n = self.night; self.cave = S.cave_kind(n); self.lures = []; self.wedge = {}; self.gas = {}; self.cave_t = self.rng.uniform(40, 60); self.water_cd = 0.0; self.told = set()
+        if S.has("lure", n): self.stock["lure"] = 2 + len(self.players) // 3
+        if S.has("wedge", n): self.stock["wedge"] = 2 + len(self.players) // 4
         self.flares = []; self.spec = {}; self.next_spec = 1; self.spec_t = 0.0
         self.contacts = {}; self.next_contact = 1
         self.got = [0, 0]; self.pay = 0; self.found = []; self.ascend = None; self.shock_cd = 0.0; self.arm_out = 0.0
@@ -77,13 +80,15 @@ class World:
         self.m = Monster(self)
         for i, p in enumerate(self.players.values()):
             p.x, p.y = S.SPAWNS[i % len(S.SPAWNS)]; p.hp = 100.0; p.alive = True; p.item = p.hide = p.station = None
-            p.held = p.breath = False; p.flares = 1; p.bandages = 0; p.anim = 0; p.lx, p.ly = p.x, p.y
+            p.held = p.breath = False; p.flares = 1; p.bandages = 0; p.lures = p.wedges = 0; p.gas = 0.0; p.anim = 0; p.lx, p.ly = p.x, p.y
         for _ in range(6): self.new_spec()
         for _ in range(3): self.new_contact()
+        if S.has("harpoon", n): self.add_item("harpoon", "1", *S.RACK)
 
     def new_spec(self):
         kinds = list(S.SPECIMENS); have = [s["k"] for s in self.spec.values()]
-        k = self.rng.choices(kinds, [0 if q in ("egg", "buckle") and (q in have or self.night < 2 and q == "egg") else S.SPECIMENS[q][3] for q in kinds])[0]
+        eggs = self.cave == "eggs"
+        k = self.rng.choices(kinds, [9 if q == "egg" and eggs and have.count(q) < 4 else 0 if q in S.RARE and (q in have or self.night < S.RARE[q]) else S.SPECIMENS[q][3] for q in kinds])[0]
         for _ in range(30):
             x, y = self.rng.uniform(-3.0, 3.0), self.rng.uniform(19.2, 23.6)
             if all(math.hypot(x - s["x"], y - s["y"]) > .9 for s in self.spec.values()): break
@@ -123,7 +128,11 @@ class World:
     def powered(self, r): return 0 <= r < 7 and self.breaker[r] and self.batt > 0 and self.blackout <= 0
     def flare_near(self, x, y, d): return any(math.hypot(f["x"] - x, f["y"] - y) < d for f in self.flares)
 
-    def noise(self, x, y, loud, p=None): self.m.hear(x, y, loud, p)
+    def noise(self, x, y, loud, p=None): self.m.hear(x, y, loud * (1.3 if self.cave == "echo" else 1), p)
+
+    def break_door(self, i):
+        """The creature forces a door. A wedge under it is gone too."""
+        self.door_t[i] = 1.0; self.wedge.pop(i, None); self.emit(dict(k="doorbreak", d=i))
 
     def trip(self, r):
         if self.breaker[r]: self.breaker[r] = False; self.emit(dict(k="trip", r=r)); self.env_t = 0
@@ -201,13 +210,18 @@ class World:
             for q in self.players.values():
                 if not q.alive: self.emit(dict(k="say", who=p.name, room=-2, text=t), q.id)
             return
-        self.emit(dict(k="say", who=p.name, room=S.room_at(p.x, p.y) if self.phase == "night" else -1, text=t))
+        if self.phase == "night" and self.cave == "radio":                                  # no radio in this cave: only for those who are near
+            r = S.room_at(p.x, p.y)
+            for q in self.players.values():
+                if q.alive and (S.room_at(q.x, q.y) == r or math.hypot(q.x - p.x, q.y - p.y) < 6): self.emit(dict(k="say", who=p.name, room=r, text=t), q.id)
+            if p.id not in self.told: self.told.add(p.id); self.emit(dict(k="note", t="The radio is dead. Only people near you hear this."), p.id)
+        else: self.emit(dict(k="say", who=p.name, room=S.room_at(p.x, p.y) if self.phase == "night" else -1, text=t))
         if self.phase == "night": self.noise(p.x, p.y, 4)
 
     def on_start(self, p, m):
         if p.id != min(self.players) or self.phase not in ("lobby", "result"): return
         self.reset(); self.phase = "descent"; self.phase_t = 0.0; self.result = None
-        self.roster(); self.emit(dict(k="descent", night=self.night, spec=self.spec, contacts=self.contacts, need=self.need))
+        self.roster(); self.emit(dict(k="descent", night=self.night, items=list(self.items.values()), spec=self.spec, contacts=self.contacts, need=self.need))
 
     def on_buy(self, p, m):
         k = m["i"]; name, price, top, _ = S.SHOP[k]; n = self.up.get(k, 0); cost = price * (n + 1)
@@ -226,6 +240,8 @@ class World:
         i = int(m["i"]); d = S.DOORS[i]
         if not self.ok(p) or math.hypot(d[0] - p.x, d[1] - p.y) > 2: return
         if self.m.state == "bash" and self.m.block == i and self.door_t[i] < .5: return            # something is leaning on it
+        if i in self.wedge:
+            del self.wedge[i]; p.wedges = min(2, p.wedges + 1); self.emit(dict(k="wedge", i=i, o=0)); self.env_t = 0; return
         self.door_t[i] = 0.0 if self.door_t[i] > .5 else 1.0
         self.emit(dict(k="door", i=i, o=self.door_t[i], p=p.id)); self.noise(d[0], d[1], 6)
 
@@ -254,6 +270,52 @@ class World:
         if not S.sees(p.x, p.y, x, y, self.door): x, y = p.x, p.y
         self.flares.append(dict(x=round(x, 2), y=round(y, 2), t=20.0)); self.emit(dict(k="flare", x=round(x, 2), y=round(y, 2), p=p.id)); self.noise(x, y, 7)
 
+    def on_lure(self, p, m):
+        """Throws a ringing alarm clock as far as the room allows, at most six metres."""
+        if not self.ok(p) or p.lures <= 0 or p.hide is not None or p.station: return
+        p.lures -= 1; a = math.radians(p.h); x, y = p.x, p.y
+        for _ in range(24):
+            u, v = S.collide(x - math.sin(a) * .25, y + math.cos(a) * .25, .1, self.door, self.pool > .5)
+            if math.hypot(u - x + math.sin(a) * .25, v - y - math.cos(a) * .25) > .05: break
+            x, y = u, v
+        self.lures.append(dict(x=round(x, 2), y=round(y, 2), t=13.0, n=0.0)); self.emit(dict(k="lure", x=round(x, 2), y=round(y, 2), p=p.id))
+
+    def on_wedge(self, p, m):
+        i = int(m["i"]); d = S.DOORS[i]
+        if not self.ok(p) or p.wedges <= 0 or i in self.wedge or math.hypot(d[0] - p.x, d[1] - p.y) > 2: return
+        if self.door_t[i] > .5: return self.emit(dict(k="note", t="Close the door first."), p.id)
+        p.wedges -= 1; self.wedge[i] = 1 if (p.y - d[1] if d[2] == "y" else p.x - d[0]) > 0 else -1; self.emit(dict(k="wedge", i=i, o=1)); self.noise(d[0], d[1], 5); self.env_t = 0
+
+    def on_beep(self, p, m):
+        if self.ok(p) and S.has("tracker", self.night): self.noise(p.x, p.y, 3.2, p)
+
+    def on_fire(self, p, m):
+        """One shot with the harpoon gun, straight ahead."""
+        it = self.items.get(p.item) if p.item else None
+        if not self.ok(p) or not it or it["k"] != "harpoon" or p.hide is not None: return
+        if it["s"] != "1": return self.emit(dict(k="note", t="It is empty. There was only one harpoon."), p.id)
+        it["s"] = ""; self.emit(dict(k="item", it=it)); c = self.m; d = math.hypot(c.x - p.x, c.y - p.y); off = abs((bearing(c.x - p.x, c.y - p.y) - p.h + 180) % 360 - 180)
+        hit = c.inside and d < 14 and d * math.sin(math.radians(min(90, off))) < .65 and off < 80 and S.sees(p.x, p.y, c.x, c.y, self.door)
+        self.emit(dict(k="shot", p=p.id, hit=hit, d=round(d, 1) if hit else 0)); self.noise(p.x, p.y, 15)
+        if hit: c.speared()
+
+    def on_study(self, p, m):
+        it = self.items.get(p.item) if p.item else None
+        if p.station != "scope" or not it or it["k"] not in ("jar", "core", "vial") or it.get("st"): return
+        it["st"] = 1; self.emit(dict(k="item", it=it)); self.emit(dict(k="studied", p=p.id))
+
+    def on_water(self, p, m):
+        if p.station != "sampler" or self.water_cd > 0: return
+        k = self.rng.choices(list(S.WATER), [4, 3, 3, 1])[0]; self.water_cd = 50.0; self.add_item("vial", k, -2.1, 12.62); self.env_t = 0
+
+    def blast(self, r):
+        """Gas and an open flame."""
+        self.gas.pop(r, None); self.emit(dict(k="blast", r=r)); self.trip(r); q = S.ROOMS[r]; self.hull = max(1, self.hull - 6)
+        for p in list(self.players.values()):
+            if p.alive and S.room_at(p.x, p.y) == r: self.hurt(p, 45, "fire", (q[0] + q[2]) / 2, (q[1] + q[3]) / 2)
+        if self.m.inside and self.m.room() == r: self.m.speared()
+        self.env_t = 0
+
     def on_heal(self, p, m):
         if not self.ok(p) or p.bandages <= 0: return
         q = min((o for o in self.players.values() if o.alive and math.hypot(o.x - p.x, o.y - p.y) < 1.8), key=lambda o: o.hp)
@@ -268,6 +330,12 @@ class World:
         elif w == "medkit":
             if p.bandages >= 1: return self.emit(dict(k="note", t="You can carry one bandage."), p.id)
             p.bandages += 1
+        elif w == "lure":
+            if p.lures >= 1: return self.emit(dict(k="note", t="You can carry one noise maker."), p.id)
+            p.lures += 1
+        elif w == "wedge":
+            if p.wedges >= 2: return self.emit(dict(k="note", t="You can carry two wedges."), p.id)
+            p.wedges += 1
         elif w == "filter":
             if p.item: return self.emit(dict(k="note", t="Your hands are full."), p.id)
             self.add_item("filter", "", p.x, p.y, p)
@@ -276,10 +344,15 @@ class World:
     def on_enter(self, p, m):
         """Sit down at a console. Only one person at a time."""
         st = m["s"]
-        if st not in ("arm", "drill", "sonar") or not self.ok(p) or not self.near(p, st, 2.0): return
+        if st not in S.CONSOLES or not self.ok(p) or not self.near(p, st, 2.0) or st in S.FROM and not S.has(st, self.night): return
         if not self.powered(S.STATIONS[st][3]): return self.emit(dict(k="note", t="No power in this room."), p.id)
         if st == "arm" and self.arm_out > 0: return self.emit(dict(k="note", t="The arm is not responding."), p.id)
         if st == "drill" and self.pool < .9: return self.emit(dict(k="note", t="The drill goes down through the moon pool. Open its cover first."), p.id)
+        if st == "sampler" and self.water_cd > 0: return self.emit(dict(k="note", t=f"The pump is rinsing the bottles. {self.water_cd:.0f} s"), p.id)
+        if st == "scope":
+            it = self.items.get(p.item) if p.item else None
+            if not it or it["k"] not in ("jar", "core", "vial"): return self.emit(dict(k="note", t="Bring a specimen first."), p.id)
+            if it.get("st"): return self.emit(dict(k="note", t="You have already studied this one. Put it in the freezer."), p.id)
         if self.busy.get(st, p.id) != p.id: return self.emit(dict(k="note", t="Somebody is already using it."), p.id)
         self.busy[st] = p.id; p.station = st; self.emit(dict(k="enter", p=p.id, s=st))
 
@@ -328,8 +401,8 @@ class World:
         if not self.ok(p) or st not in S.STATIONS or not self.near(p, st, 2.1): return
         it = self.items.get(p.item) if p.item else None; on = self.powered(S.STATIONS[st][3]); say = lambda t: self.emit(dict(k="note", t=t), p.id)
         if st == "freezer":
-            if not it or it["k"] not in ("jar", "core"): return say("Bring a specimen jar or a rock core.")
-            d = S.CORE if it["k"] == "core" else S.SPECIMENS[it["s"]]; self.bank(p, it, 0, d)
+            if not it or it["k"] not in ("jar", "core", "vial"): return say("Bring a specimen, a rock core or a water bottle." if S.has("sampler", self.night) else "Bring a specimen jar or a rock core.")
+            d = S.CORE if it["k"] == "core" else (S.WATER if it["k"] == "vial" else S.SPECIMENS)[it["s"]]; self.bank(p, it, 0, d)
         elif st == "archive":
             if not it or it["k"] != "tape": return say("Bring a tape from the listening room.")
             self.bank(p, it, 1, S.SIGNALS[it["s"]])
@@ -360,10 +433,10 @@ class World:
         self.env_t = 0
 
     def bank(self, p, it, which, d):
-        pay = int(d[1] * (1 + .12 * (self.night - 1))); self.take(p.item); p.item = None
-        self.got[which] += 1; self.pay += pay
+        n = 2 if it.get("st") else 1; pay = int(d[1] * (1 + .12 * (self.night - 1)) * (1.5 if n > 1 else 1)); self.take(p.item); p.item = None; was = all(a >= b for a, b in zip(self.got, self.need))
+        self.got[which] += n; self.pay += pay
         self.emit(dict(k="bank", w=which, n=d[0], pay=pay, note=d[2], p=p.id)); self.env_t = 0
-        if self.got[0] == self.need[0] and self.got[1] >= self.need[1] or self.got[1] == self.need[1] and self.got[0] >= self.need[0]: self.emit(dict(k="quota"))
+        if not was and all(a >= b for a, b in zip(self.got, self.need)): self.emit(dict(k="quota"))
 
     # ------------------------------------------------------------------------------ time passes
     def step(self, dt):
@@ -381,7 +454,7 @@ class World:
         # power
         eng = self.breaker[S.ENGINE]
         use = .05 + .012 * sum(self.breaker) + (.05 if self.scrub and eng else 0) + (.10 if self.pump and eng else 0) + (.04 if self.floods else 0)
-        use += sum({"arm": .07, "drill": .11, "sonar": .05}.get(k, 0) for k in self.busy)
+        use += sum({"arm": .07, "drill": .11, "sonar": .05, "sampler": .05, "scope": .02}.get(k, 0) for k in self.busy)
         if self.gen:
             self.heat += dt * 1.05; self.batt += dt * .62
             if self.heat >= 100 or self.flood[S.ENGINE] > .8: self.gen = False; self.emit(dict(k="gen", o=False, trip=True))
@@ -419,10 +492,18 @@ class World:
             if p.step < 0 and p.moved > .5 and p.hide is None:
                 p.step = .4; wet = self.flood[min(6, S.room_at(p.x, p.y))] > .06
                 self.noise(p.x, p.y, (9.0 if p.moved > 2.7 else 1.2 if p.crouch else 4.2) + (1.5 if wet else 0), p)
-            if p.station: self.noise(p.x, p.y, {"drill": 10, "arm": 5, "sonar": 2}[p.station] * (1 if r.random() < dt * 1.2 else 0) or .01, p)
+            if p.station: self.noise(p.x, p.y, {"drill": 10, "arm": 5, "sonar": 2, "sampler": 3, "scope": 1}[p.station] * (1 if r.random() < dt * 1.2 else 0) or .01, p)
         # flares
         for f in self.flares: f["t"] -= dt; self.m.flare(f["x"], f["y"])
+        for f in self.flares:
+            if S.room_at(f["x"], f["y"]) in self.gas and f["t"] < 19.2: self.blast(S.room_at(f["x"], f["y"]))
         self.flares = [f for f in self.flares if f["t"] > 0]
+        for f in self.lures:
+            f["t"] -= dt; f["n"] -= dt
+            if f["n"] <= 0: f["n"] = .7; self.noise(f["x"], f["y"], 17); self.m.menace += .5
+            if self.m.inside and self.m.state in ("prowl", "investigate", "search") and math.hypot(self.m.x - f["x"], self.m.y - f["y"]) < .9 and f["t"] < 11.5: f["t"] = 0; self.emit(dict(k="luredead", x=f["x"], y=f["y"]))
+        self.lures = [f for f in self.lures if f["t"] > 0]
+        self.water_cd = max(0, self.water_cd - dt); self.step_cave(dt, ps, run)
         # the cave
         self.spec_t += dt
         if self.spec_t > 45 and len(self.spec) < 6: self.spec_t = 0; self.new_spec(); self.emit(dict(k="spec", spec=self.spec))
@@ -435,7 +516,7 @@ class World:
         # the boat is old
         self.event_t -= dt
         if self.event_t < 0:
-            self.event_t = r.uniform(55, 95) * max(.55, 1 - .05 * self.night)
+            self.event_t = r.uniform(50, 86) * max(.52, 1 - .055 * self.night)
             k = r.choice(["leak", "leak", "trip", "steam", "groan"])
             if k == "leak": self.open_leak(r.randrange(len(S.LEAKS)), r.uniform(.3, .8))
             elif k == "trip": self.trip(r.randrange(7))
@@ -448,6 +529,23 @@ class World:
             self.end_in -= dt
             if self.end_in <= 0: return self.finish(False, "crew" if self.hull > 1 else "hull")
         elif self.time >= S.NIGHT_LEN: self.finish(self.got[0] >= self.need[0] and self.got[1] >= self.need[1], "clock")
+
+    def step_cave(self, dt, ps, run):
+        """What makes this cave different from the others."""
+        r = self.rng; self.cave_t -= dt
+        if self.cave == "current" and self.cave_t < 0: self.cave_t = r.uniform(45, 75); self.emit(dict(k="current", d=r.choice((-1, 1)), t=12))
+        if self.cave == "gas" and self.cave_t < 0:
+            self.cave_t = r.uniform(50, 75); q = [i for i in range(6) if i not in self.gas]
+            if len(self.gas) < 2: i = r.choice(q); self.gas[i] = 45.0; self.emit(dict(k="gas", r=i)); self.env_t = 0
+        if self.cave == "eggs": self.m.menace += dt * .5 * sum(i["k"] == "jar" and i["s"] == "egg" for i in self.items.values())
+        for i in list(self.gas):
+            self.gas[i] -= dt * (1.5 if run else 1)
+            if self.gas[i] <= 0: del self.gas[i]; self.env_t = 0
+        for p in ps:
+            was = p.gas; p.gas = p.gas + dt if S.room_at(p.x, p.y) in self.gas else max(0, p.gas - dt * 1.5)
+            if p.gas > 6:
+                self.drain(p, dt * 2.5, "gas")
+                if int(p.gas / 2.5) != int(was / 2.5): self.emit(dict(k="cough", p=p.id)); self.noise(p.x, p.y, 7, p)
 
     def finish(self, won, why):
         if self.phase != "night": return
@@ -465,11 +563,11 @@ class World:
         return dict(t=round(self.time, 1), b=round(self.batt, 1), cap=self.cap, g=self.gen, ht=round(self.heat), br=[int(v) for v in self.breaker], o2=round(self.o2, 1), fi=round(self.filter),
                     sc=self.scrub, pu=self.pump, fl=self.floods, hu=round(self.hull, 1), w=[round(v, 3) for v in self.flood], got=self.got, need=self.need, pay=self.pay,
                     st=self.stock, sh=round(self.shock_cd), asc=None if self.ascend is None else round(self.ascend, 1), busy=self.busy, ao=self.arm_out > 0,
-                    cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0)
+                    cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0, wd=self.wedge, gas=list(self.gas), wc=round(self.water_cd))
 
     def snap(self):
         db = 0
         for i, t in enumerate(self.door_t): db |= (t > .5) << i
         return dict(k="n", t=round(self.time, 3), d=db, po=round(self.pool, 2), m=self.m.net(),
                     p=[[p.id, round(p.x, 2), round(p.y, 2), round(p.h, 1), round(p.p, 1), p.crouch | p.light << 1 | p.breath << 2 | p.held << 3 | p.alive << 4 | bool(p.station) << 5,
-                        round(p.hp), -1 if p.hide is None else p.hide, p.flares, p.bandages, p.item or 0] for p in self.players.values()])
+                        round(p.hp), -1 if p.hide is None else p.hide, p.flares, p.bandages, p.item or 0, p.lures | p.wedges << 1] for p in self.players.values()])

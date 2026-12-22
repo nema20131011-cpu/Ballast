@@ -18,7 +18,7 @@
     {
       "path": "game/client.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/client.py",
-      "min_size_bytes": 30942
+      "min_size_bytes": 35370
     },
     {
       "path": "game/gfx.py",
@@ -28,7 +28,7 @@
     {
       "path": "game/monster.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/monster.py",
-      "min_size_bytes": 13206
+      "min_size_bytes": 14136
     },
     {
       "path": "game/netcode.py",
@@ -43,7 +43,7 @@
     {
       "path": "game/screens.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/screens.py",
-      "min_size_bytes": 9516
+      "min_size_bytes": 10119
     },
     {
       "path": "game/shaders.py",
@@ -53,12 +53,12 @@
     {
       "path": "game/shared.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/shared.py",
-      "min_size_bytes": 8450
+      "min_size_bytes": 9950
     },
     {
       "path": "game/sim.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/sim.py",
-      "min_size_bytes": 14036
+      "min_size_bytes": 17775
     },
     {
       "path": "game/skeletons.py",
@@ -73,12 +73,12 @@
     {
       "path": "game/view.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/view.py",
-      "min_size_bytes": 15193
+      "min_size_bytes": 17781
     },
     {
       "path": "game/work.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/work.py",
-      "min_size_bytes": 7881
+      "min_size_bytes": 11196
     },
     {
       "path": "assets/models/bodies.npz",
@@ -88,7 +88,7 @@
     {
       "path": "assets/models/world.npz",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/models/world.npz",
-      "min_size_bytes": 2277285
+      "min_size_bytes": 2386267
     },
     {
       "path": "assets/music/chase.ogg",

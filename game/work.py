@@ -1,7 +1,10 @@
-# Ballast 1.1.0
-"""The jobs on board: claw arm, core drill, hydrophone, patching leaks, and tearing yourself loose."""
+# Ballast 1.2.0
+"""The jobs on board: claw arm, core drill, hydrophone, water sampler, microscope, patching leaks, and tearing yourself loose."""
 import math
 import random
+
+import numpy as np
+from panda3d.core import CardMaker, PTA_uchar, Texture, TransparencyAttrib
 
 from . import shared as S
 from .ui import BONE, CENTER, DIM, GREEN, INK, LEFT, LINE, RED, RIGHT, WHITE, Ring
@@ -34,7 +37,7 @@ class Arm(Job):
 
     def update(self, dt):
         g = self.g; self.t += dt; t = self.t + self.sw; k = g.held_key; up = g.st.up.get("grip", 0); sw = (.34 + .035 * g.st.night) * (1 - .35 * up); ax, ay = k("d") - k("a"), k("w") - k("s"); self.vx = smooth(self.vx, ax * 1.05, 2.6, dt); self.vy = smooth(self.vy, ay * 1.05, 2.6, dt)
-        self.x = clamp(self.x + (self.vx + sw * (math.sin(t * .83) * .6 + math.sin(t * 1.97) * .4)) * dt, -3.1, 3.1); self.y = clamp(self.y + (self.vy + sw * .7 * math.sin(t * 1.13 + 2)) * dt, 19.0, 23.8); down = k("space"); near = self.near(); floor = -2.02
+        self.x = clamp(self.x + (.78 * g.current() + self.vx + sw * (math.sin(t * .83) * .6 + math.sin(t * 1.97) * .4)) * dt, -3.1, 3.1); self.y = clamp(self.y + (self.vy + sw * .7 * math.sin(t * 1.13 + 2)) * dt, 19.0, 23.8); down = k("space"); near = self.near(); floor = -2.02
         self.z = clamp(self.z + (-1.05 if down else .62 if not self.hold else .48) * dt, floor, .6); grip = g.mouse_down; self.grip = clamp(self.grip + (.42 if grip else -.55) * dt); sp = S.SPECIMENS[near[1]["k"]] if near else None
         if self.hold: d = S.SPECIMENS[self.hold[1]]; need = d[4]; sp = d; lo, hi = need - .11, need + .13
         elif near: need = sp[4]; lo, hi = need - .11, need + .13
@@ -49,7 +52,7 @@ class Arm(Job):
             if self.hold and self.grip < lo and not low: self.fail("Too loose. It slipped away.")
             if self.hold and self.z >= .55: g.send(dict(k="specimen", i=self.hold[0], ok=True)); g.sfx("jar", None, .8); self.hold = None; self.grip = .1; self.z = .5
         self.zone.box(-1.38, -.36 + .54 * (lo or 0), -1.30, -.36 + .54 * (hi or 0)) if lo is not None else self.zone.box(-1.38, -2, -1.30, -2); self.fill.box(-1.36, -.36, -1.32, -.36 + .54 * self.grip); self.fill.col(RED if hi and self.grip > hi else GREEN if lo is not None and self.grip > lo else BONE)
-        self.name.set(("Holding: " if self.hold else "") + (sp[0] if sp else "")); self.info.set("Raise it. Keep the grip in the green." if self.hold else (sp[2] if sp else "")); self.dl.set(f"{clamp((.6 - self.z) / 2.62) * 100:.0f}% down"); self.gl.set("Too tight" if self.hold and hi and self.grip > hi else "", RED)
+        self.name.set(("Holding: " if self.hold else "") + (sp[0] if sp else "")); self.info.set("Raise it. Keep the grip in the green." if self.hold else (sp[2] if sp else "")); self.dl.set(f"{clamp((.6 - self.z) / 2.62) * 100:.0f}% down" + ("\nCurrent to the " + ("right" if g.current() > 0 else "left") if abs(g.current()) > .1 else "")); self.gl.set("Too tight" if self.hold and hi and self.grip > hi else "", RED)
         mv = abs(self.vx) + abs(self.vy) + (.6 if down or self.z < .55 else 0); self.servo = smooth(self.servo, min(1, mv), 8, dt); g.audio.loop("servo", "servo_loop", None, .30 * self.servo, .85 + .25 * self.servo); g.st.arm_cmd = [self.x, self.y, self.z, self.grip]; g.view.arm = [self.x, self.y, self.z + .02 * math.sin(t * 3), self.grip, 0]; g.st.jaw = self.hold[1] if self.hold else 0; self.send -= dt
         if self.send < 0: self.send = .1; g.send(dict(k="arm", a=[self.x, self.y, self.z, self.grip, list(S.SPECIMENS).index(self.hold[1]) + 1 if self.hold else 0]))
 
@@ -119,6 +122,57 @@ class Sonar(Job):
         if c and st.tape.get(self.cur, 0) >= 1: g.send(dict(k="tape", i=int(self.cur))); g.sfx("switch", None, .8); g.note("Recorded. The tape is on the desk. Take it to the archive in the lab."); st.contacts.pop(self.cur, None); st.tape.pop(self.cur, None); self.cur = None
 
     def close(self): self.g.st.listening = False; self.g.st.tuned = (self.b, self.f); super().close()
+
+
+class Water(Job):
+    """The pressure runs away from the middle by itself. Hold it there while the bottle fills."""
+    station = "sampler"
+    def start(self):
+        self.a = .25; self.v = 0.0; self.p = 0.0; self.gust = 0.0; self.gt = .8; self.rect(-.66, -.86, .66, -.34, INK); self.ring = Ring(self.ui, -.40, -.60, .19, self.np); self.ring.arc("o", -75, 75, 1, LINE, 3); self.ring.arc("z", -24, 24, 1, GREEN, 8); [self.ring.hand(f"t{i}", i * 25, .90, 1, LINE, 2) for i in range(-3, 4)]
+        self.label("Water sampler", -.12, -.43, .050, BONE, "bold"); self.st = self.label("", -.12, -.52, .046, DIM); self.label("Bottle", -.12, -.66, .046, DIM); self.pc = self.label("", .60, -.66, .046, BONE, "text", RIGHT); self.rect(-.12, -.73, .60, -.71, (1, 1, 1, .10)); self.pf = self.rect(-.12, -.73, -.12, -.71, BONE)
+        self.keys("A and D hold the pressure in the green. The bottle fills while it is there. E to leave.")
+
+    def update(self, dt):
+        g = self.g; self.t += dt; k = g.held_key; self.gt -= dt
+        if self.gt < 0: self.gt = random.uniform(.9, 1.8); self.gust = random.uniform(-.75, .75) * (1 + .03 * g.st.night)
+        self.v += (self.a * 1.5 + self.gust + (k("d") - k("a")) * 3.0) * dt; self.v *= math.exp(-1.3 * dt); self.a += self.v * dt; ok = abs(self.a) < .32; self.p += dt / 11 if ok else 0
+        if abs(self.a) > 1: self.p = max(0, self.p - .25); self.a = .3 if self.a < 0 else -.3; self.v = 0; g.sfx("hiss", None, .7, 1.5); g.view.steam(-2.9, 12.4, 1.4, (.6, 0, .4), 10); g.note("The relief valve opened. Some of the water is gone.")
+        self.ring.hand("h", self.a * 75, 0, .96, GREEN if ok else RED, 5); self.st.set("Filling" if ok else "Pressure too high" if self.a > 0 else "Pressure too low", GREEN if ok else RED); self.pf.box(-.12, -.73, -.12 + .72 * clamp(self.p), -.71); self.pc.set(f"{min(1, self.p) * 100:.0f}%")
+        g.audio.loop("wa", "leak_loop", None, .22 if ok else .06, 1.2, 8, 8); g.audio.loop("wb", "bubble_loop", None, .30, 1.1); g.view.sampler = self.a
+        if self.p >= 1: g.send(dict(k="water")); g.sfx("jar", None, .8); g.note("A full bottle. It is on the sampler. Take it to the freezer in the lab."); g.leave_job()
+
+
+class Scope(Job):
+    """Turn the knob until the picture is sharp, and stay with it: it drifts."""
+    station = "scope"
+    N = 144
+    def start(self):
+        g = self.g; it = g.st.items.get(g.me.item) or dict(k="core", s="core"); self.kind = it["s"]; self.slide = 0; self.f = random.choice((.12, .88)); self.p = 0.0; self.old = 1.0; self.tr = 0.0; self.rect(-.62, -.62, 1.24, .62, INK); self.tex = Texture("slide"); self.tex.setup2dTexture(self.N, self.N, Texture.T_unsigned_byte, Texture.F_rgba)
+        c = CardMaker("slide"); c.setFrame(-.52, .52, -.52, .52); n = self.np.attachNewNode(c.generate()); n.setPos(-.04, 0, 0); n.setTexture(self.tex); n.setTransparency(TransparencyAttrib.MAlpha); x = .58
+        self.label("Microscope", x, .44, .056, BONE, "bold"); self.sl = self.label("", x, .36, .046, DIM); self.hint = self.label("", x, .20, .050, BONE); self.label("Studied", x, -.02, .046, DIM); self.pc = self.label("", 1.16, -.02, .046, BONE, "text", RIGHT); self.rect(x, -.09, 1.16, -.07, (1, 1, 1, .10)); self.pf = self.rect(x, -.09, x, -.07, BONE)
+        self.keys("A and D turn the focus. Shift is for fine tuning. Keep the picture sharp. E to leave."); self.new()
+
+    def new(self):
+        """Draws the next slide, and the same slide out of focus in twelve steps."""
+        r = np.random.default_rng(); N = self.N; self.slide += 1; self.goal = random.uniform(.25, .75); self.ph = random.random() * 6; y, x = np.mgrid[0:N, 0:N] / N * 2 - 1; q = r.uniform(-1.15, 1.15, (46, 2)); d = np.sort(np.hypot(x[..., None] - q[:, 0], y[..., None] - q[:, 1]), -1); wall = np.clip((d[..., 1] - d[..., 0]) * 9, 0, 1); core = np.clip(1.4 - d[..., 0] * 13, 0, 1); near = np.argmin(np.hypot(x[..., None] - q[:, 0], y[..., None] - q[:, 1]), -1); tone = r.uniform(.55, 1, 46)[near]
+        col = np.array({"core": (.75, .66, .50), "nodule": (.62, .52, .46), "tooth": (.80, .74, .55), "red": (.85, .32, .25), "film": (.55, .60, .30), "egg": (.42, .36, .45), "pearl": (.42, .44, .50), "glove": (.66, .46, .30)}.get(self.kind, (.45, .72, .62))); im = (wall * tone * (1 - .75 * core))[..., None] * col
+        if self.kind in ("egg", "pearl", "glove", "red") and self.slide == 2: e = np.hypot(x * .75, y * 1.25); im = np.where((e < .46)[..., None], np.array((.55, .50, .30)) * (.35 + e[..., None] * 1.5), im); im = np.where(((np.abs(x) < .055 + .02 * np.cos(y * 6)) & (np.abs(y) < .33))[..., None], 0.01, im); self.eye = True
+        im = im * np.clip(1.25 - np.hypot(x, y)[..., None] * .7, 0, 1); im = im[..., ::-1]; self.mask = np.clip((.985 - np.hypot(x, y)) * 40, 0, 1); self.im = []
+        for i in range(12):
+            self.im.append(im.astype(np.float32))
+            for _ in range(1 + i // 3):
+                for ax in (0, 1): im = (np.roll(im, 1, ax) + im + np.roll(im, -1, ax) + np.roll(im, 2, ax) + np.roll(im, -2, ax)) / 5
+
+    def update(self, dt):
+        g = self.g; self.t += dt; k = g.held_key; self.f = clamp(self.f + (k("d") - k("a")) * (.055 if k("shift") else .24) * dt); goal = self.goal + .045 * math.sin(self.t * .55 + self.ph); off = abs(self.f - goal); ok = off < .035; self.tr -= dt; mv = k("d") - k("a"); g.audio.loop("knob", "servo_loop", None, .10 * abs(mv), 1.7, 8, 10)
+        if ok: self.p += dt / 5
+        self.hint.set("Sharp. Hold it there." if ok else "Turn the focus with A and D." if not mv else "Better" if off < self.old - 1e-5 else "Worse, turn back" if off > self.old + 1e-5 else self.hint.s, GREEN if ok else BONE); self.old = off; self.sl.set(f"Slide {min(2, self.slide)} of 2"); q = (self.slide - 1 + clamp(self.p)) / 2; self.pf.box(.58, -.09, .58 + .58 * q, -.07); self.pc.set(f"{q * 100:.0f}%")
+        if self.tr < 0:
+            self.tr = .05; b = clamp(off * 26, 0, 10.99); i = int(b); im = self.im[i] * (1 - b + i) + self.im[i + 1] * (b - i); out = np.empty((self.N, self.N, 4), np.uint8); out[..., :3] = np.clip(im * 255 + np.random.default_rng().normal(0, 5, im.shape[:2] + (1,)), 0, 255); out[..., 3] = self.mask * 255; self.tex.setRamImage(PTA_uchar(out.tobytes()))
+        if self.p >= 1:
+            self.p = 0; g.sfx("click", None, .6)
+            if self.slide < 2: self.new()
+            else: g.send(dict(k="study")); g.leave_job()
 
 
 class Leak(Job):

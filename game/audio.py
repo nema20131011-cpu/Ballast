@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """Sound. Every noise in the boat has a place: it travels through the open doors to reach you, and a shut door muffles it."""
 import json
 import math

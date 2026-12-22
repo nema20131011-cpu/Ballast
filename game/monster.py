@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """The Tenant. Runs only on the host. It lives outside, comes in, learns, and leaves when it is hurt or bored."""
 import math
 import random
@@ -27,7 +27,8 @@ class Monster:
         self.x, self.y, self.z, self.h = 0.0, 30.0, 0.0, 180.0
         self.state = "out"
         self.menace = 0.0
-        self.quiet = max(35.0, 100.0 - 12 * n)                       # how long it leaves the crew alone at first
+        self.nerve = 2 if n < 6 else 3                               # how many flares it takes to drive it out
+        self.quiet = max(28.0, 90.0 - 12 * n)                       # how long it leaves the crew alone at first
         self.next_act = self.quiet + self.r.uniform(4, 14)
         self.target = None; self.seen = None; self.lost = 0.0
         self.path = []; self.replan = 0.0; self.goal = None; self.speed = 0.0
@@ -37,7 +38,7 @@ class Monster:
         self.hide_use = [0] * len(S.HIDES)                          # it remembers favourite hiding places
         self.checked = {}; self.drip = 0.0; self.told = 0.0
         self.entry = None; self.swim = 0.0
-        self.visits = 0
+        self.visits = 0; self.faked = False
 
     # ------------------------------------------------------------------------------ helpers
     def set(self, mode, state=None):
@@ -109,7 +110,7 @@ class Monster:
         if self.rage > 0: self.rage -= dt; return
         if lit and self.state in ("chase", "creep"):
             self.burn += dt
-            if self.burn > max(2.0, 4.2 - .25 * self.w.night):
+            if self.burn > max(1.7, 4.0 - .28 * self.w.night):
                 self.burn = 0; self.rage = 12; self.ev("scream", n=self.r.randint(1, 3)); self.set(SCREAM, "scream"); self.after = "chase"
         else: self.burn = max(0, self.burn - dt * .5)
 
@@ -121,7 +122,7 @@ class Monster:
             far = max(range(7), key=lambda r: math.hypot((S.ROOMS[r][0] + S.ROOMS[r][2]) / 2 - x, (S.ROOMS[r][1] + S.ROOMS[r][3]) / 2 - y) + self.r.random() * 4)
             r = S.ROOMS[far]; self.away = ((r[0] + r[2]) / 2 + .6, (r[1] + r[3]) / 2 + 1.6); self.path = []
             self.set(FLEE, "flee")
-            if self.scares >= 2: self.leave()
+            if self.scares >= self.nerve: self.leave()
 
     def shock(self):
         """Current through the hull. Works while it is touching the outside, the cover or the ducts."""
@@ -139,7 +140,7 @@ class Monster:
         for p in self.alive():
             r = S.room_at(p.x, p.y)
             if r < 7: self.heat[r] += dt
-        if self.w.time > self.quiet: self.menace += dt * (.38 + .055 * min(9, self.w.night)) * (.70 + .16 * (len(self.alive()) - 1))
+        if self.w.time > self.quiet: self.menace += dt * (.44 + .062 * min(9, self.w.night)) * (.60 + .22 * (len(self.alive()) - 1))
         if self.w.ascend is not None: self.menace = max(self.menace, 100)
         if self.inside:
             self.light(dt); self.stay += dt
@@ -153,7 +154,7 @@ class Monster:
         self.swim += dt * .12; a = self.swim
         self.x, self.y = 6 * math.cos(a), 1 + 15 * math.sin(a * .7)         # only the sonar and the hydrophone know
         self.next_act -= dt
-        need = max(46, 84 - 4.5 * self.w.night)
+        need = max(43, 82 - 4.8 * self.w.night)
         if self.next_act > 0: return
         self.next_act = self.r.uniform(9, 17) * max(.6, 1 - .05 * self.w.night)
         if self.menace > need and self.w.time > self.quiet: return self.enter()
@@ -209,6 +210,8 @@ class Monster:
         else: way = "vent"
         if self.visits == 2 and n == 1 and self.r.random() < .5: way = "vent"
         self.entry = way
+        if n >= 4 and self.r.random() < .75:                                                    # the lights go out before it comes
+            for r in {max(range(6), key=lambda i: self.heat[i] * self.r.uniform(.6, 1.4)), S.CORRIDOR}: self.w.trip(r)
         if way == "pool":
             self.x, self.y, self.z = S.POOL[0], S.POOL[1], -1.8
             if self.w.pool > .4: self.climb()
@@ -266,17 +269,21 @@ class Monster:
     def s_prowl(self, dt):
         p = self.notice()
         if p: return self.found(p)
-        if self.stay > 50 + 6 * self.w.night and self.w.ascend is None: return self.leave()
+        if self.stay > 54 + 7 * self.w.night and self.w.ascend is None: return self.leave()
         if self.wait > 0:
             self.wait -= dt; self.speed = 0; self.mode = LOOK
             if self.wait <= 0: self.path = []; self.dest = self.pick()
             return
         if self.dest is None: self.dest = self.pick()
         self.mode = WALK
-        r = self.go(*self.dest, 1.25 + .04 * self.w.night, dt)
+        r = self.go(*self.dest, min(1.8, 1.28 + .05 * self.w.night), dt)
         if r == "door": return self.bash("prowl")
         if r == "there":
             self.set(LOOK); self.wait = self.r.uniform(1.6, 3.6); self.dest = None
+            if self.w.night >= 5 and self.room() == S.ENGINE and self.r.random() < .6 and (self.w.gen or self.w.scrub):
+                if self.w.gen: self.w.gen = False; self.w.heat = max(self.w.heat, 65)
+                else: self.w.scrub = False
+                self.ev("sabotage", x=self.x, y=self.y); self.w.env_t = 0
             if self.w.night >= 2 and self.r.random() < .12: self.cling()
 
     def pick(self):
@@ -323,10 +330,11 @@ class Monster:
         if p and p.alive and p.hide is None and self.lost < 1.1: self.seen = (p.x, p.y)       # it guesses which way you ran
         slow = .5 if self.lit > .3 and self.rage <= 0 else 1.0
         self.mode = SHIELD if slow < 1 else CHASE
-        sp = min(3.5, 2.93 + .07 * self.w.night + .05 * min(3, len(self.w.players) - 1)) * slow * (1.1 if self.rage > 0 else 1)
+        sp = min(3.55, 2.95 + .08 * self.w.night + .05 * min(3, len(self.w.players) - 1)) * slow * (1.1 if self.rage > 0 else 1)
         if p and p.alive and self.lost < .4:
             d = self.dist(p)
             if d < 1.35 and self.cool <= 0 and p.hide is None: return self.strike(p)
+        if self.seen is None: return self.begin()
         r = self.go(*self.seen, sp, dt)
         if r == "door": return self.bash("chase")
         if (r == "there" and self.lost > .3) or self.lost > 9:
@@ -345,11 +353,11 @@ class Monster:
         if self.t > .42 and not self.did:
             self.did = True
             if p and p.alive and p.hide is None and self.dist(p) < 1.75:
-                dmg = min(60, 38 + 3 * self.w.night)
+                dmg = min(65, 39 + 3.5 * self.w.night)
                 if p.hp <= dmg and (len(self.w.players) > 1 or p.hp < 40): return self.kill(p)
                 dmg = min(dmg, p.hp - 1)
                 self.w.hurt(p, dmg, "claw", self.x, self.y)
-        if self.t > 1.7: self.cool = .5; self.set(CHASE, "chase"); self.path = []
+        if self.t > max(1.4, 1.75 - .05 * self.w.night): self.cool = .5; self.set(CHASE, "chase"); self.path = []
 
     def grab(self, p):
         p.held = True; p.struggle = 0; self.set(GRAB, "grab"); self.ev("grab", p=p.id, need=11 + self.w.night)
@@ -379,7 +387,7 @@ class Monster:
             self.target = None; self.stay += 25; self.set(LOOK, "prowl"); self.wait = 2.5; self.dest = None
 
     def bash(self, back):
-        self.back = back; self.set(BASH, "bash"); self.need = (2.6 if back == "chase" else 4.6) * (1 + .45 * self.w.up.get("bolts", 0)); self.bang = 0.25
+        self.back = back; self.set(BASH, "bash"); self.need = (2.6 if back == "chase" else 4.6) * (1 + .45 * self.w.up.get("bolts", 0)) * (3 if self.block in self.w.wedge else 1); self.bang = 0.25
 
     def s_bash(self, dt):
         i = self.block; d = S.DOORS[i]; self.speed = 0
@@ -387,7 +395,7 @@ class Monster:
         if self.w.door[i] > .6: self.path = []; self.set(CHASE if self.back == "chase" else WALK, self.back); return
         self.bang -= dt
         if self.bang < 0: self.bang = .85; self.ev("bash", d=i, n=self.r.randint(1, 4))
-        if self.t > self.need: self.w.door_t[i] = 1.0; self.w.door[i] = max(self.w.door[i], .7); self.ev("doorbreak", d=i); self.path = []; self.set(CHASE if self.back == "chase" else WALK, self.back)
+        if self.t > self.need: self.w.break_door(i); self.w.door[i] = max(self.w.door[i], .7); self.path = []; self.set(CHASE if self.back == "chase" else WALK, self.back)
 
     def s_search(self, dt):
         """Looks into the hiding places near the spot where it lost you."""
@@ -395,7 +403,7 @@ class Monster:
         if p: return self.found(p)
         if self.spots is None:
             c = sorted((math.hypot(q[0] - self.x, q[1] - self.y), i) for i, q in enumerate(S.HIDES))
-            self.spots = [i for d, i in c if d < 6 and self.r.random() < min(.85, .08 + .05 * self.w.night + .13 * self.hide_use[i]) and i not in self.checked][:2]
+            self.spots = [i for d, i in c if d < 6 and self.r.random() < min(.9, .10 + .06 * self.w.night + .15 * self.hide_use[i]) and i not in self.checked][:2]
             self.mode = SEARCH
         if not self.spots:
             self.mode = LOOK; self.speed = 0
@@ -416,14 +424,14 @@ class Monster:
             v = [p for p in self.alive() if p.hide == i]
             if v:
                 p = v[0]; self.hide_use[i] += 2
-                if p.breath and self.r.random() < .55 - .04 * self.w.night: self.ev("sniff", x=self.x, y=self.y); return
-                self.w.unhide(p, forced=True); self.target = p; self.ev("lockeropen", i=i, p=p.id)
+                if p.breath and self.r.random() < .55 - .045 * self.w.night: self.ev("sniff", x=self.x, y=self.y); return
+                self.w.unhide(p, forced=True); self.target = p; self.seen = (p.x, p.y); self.lost = 0; self.ev("lockeropen", i=i, p=p.id)
                 if p.hp <= 55: self.kill(p)
                 else: self.w.hurt(p, 55, "claw", self.x, self.y); self.set(SWIPE, "swipe"); self.did = True
 
     def s_flee(self, dt):
         self.mode = FLEE; r = self.go(*self.away, 3.9, dt)
-        if r == "door": self.w.door_t[self.block] = 1.0; self.ev("doorbreak", d=self.block); self.path = []
+        if r == "door": self.w.break_door(self.block); self.path = []
         elif r == "there" or self.t > 12:
             if getattr(self, "going", None): return
             self.begin(); self.wait = 5
@@ -455,11 +463,11 @@ class Monster:
         self.going = k; self.target = None; self.path = []; self.set(WALK, "goaway")
 
     def s_goaway(self, dt):
-        p = self.notice() if self.scares < 2 else None
+        p = self.notice() if self.scares < self.nerve else None
         if p and self.dist(p) < 5: self.going = None; return self.found(p)
-        fast = self.scares >= 2; self.mode = FLEE if fast else WALK
+        fast = self.scares >= self.nerve; self.mode = FLEE if fast else WALK
         r = self.go(self.going[1], self.going[2], 3.6 if fast else 1.5, dt)
-        if r == "door": self.w.door_t[self.block] = 1.0; self.ev("doorbreak", d=self.block); self.path = []
+        if r == "door": self.w.break_door(self.block); self.path = []
         elif r == "there": self.set(EXIT_POOL if self.going[0] == "pool" else EXIT_VENT, "exit"); self.h = 0; self.ev("exit", x=self.x, y=self.y, w=self.going[0])
 
     def s_exit(self, dt):
@@ -467,8 +475,24 @@ class Monster:
         if pool: self.z = -2.0 * min(1, max(0, self.t - .5) / 1.4); self.y += dt * .7 if self.t < 1.6 else 0
         else: self.z = 2.4 * min(1, max(0, self.t - .7) / 1.1)
         if self.t > 2.2:
+            if self.w.night >= 6 and not self.faked and self.scares < self.nerve and self.r.random() < .45 and self.lurk(): return
             self.going = None; self.inside = False; self.set(HIDDEN, "out"); self.menace = 0; self.z = 0
-            self.next_act = self.r.uniform(20, 34); self.ev("gone")
+            self.next_act = self.r.uniform(16, 28); self.ev("gone")
+
+    def lurk(self):
+        """It sounds as if it left. In truth it hangs from the ceiling of a room nobody is in."""
+        ps = self.alive(); c = []
+        for v in S.VENTS:
+            if v[2] != S.CORRIDOR and all(S.room_at(p.x, p.y) != v[2] and math.hypot(p.x - v[0], p.y - v[1]) > 4 for p in ps): c.append(v)
+        if not c: return False
+        v = max(c, key=lambda v: self.heat[v[2]] * self.r.uniform(.6, 1.4)); self.faked = True; self.going = None; self.x, self.y = v[0], v[1]; self.stay = 0; self.path = []
+        self.ev("gone"); self.cling(); return True
+
+    def speared(self):
+        """Hit by the harpoon, or caught in a gas explosion: it lets go and gets out."""
+        if not self.inside or self.state in ("kill", "exit"): return
+        if self.state == "grab": self.release()
+        self.scares = 3; self.rage = self.burn = 0; self.z = 0; self.ev("scream", n=self.r.randint(1, 3)); self.leave()
 
     def net(self):
         lx, ly = (self.target.x, self.target.y) if self.target else (0, 0)

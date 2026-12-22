@@ -34,6 +34,21 @@ Every night the boat sinks into a deeper cave. The company wants a number of **s
 
 Meanwhile the boat falls apart: leaks, tripped breakers, a battery that needs the noisy generator, an air scrubber that needs new filters.
 
+## New every night
+
+If you survive, the next night brings something new. The descent tells you how it works, and the pause menu lists what you have so far.
+
+| Night | You get | The cave |
+|---|---|---|
+| 2 | Noise maker: throw it, it rings, the creature goes to look | A current pulls at the claw arm |
+| 3 | Water sampler: a quiet job in the sampling bay | Sounds carry further |
+| 4 | Motion tracker: shows what moves near you, but it beeps | The intercom only reaches people near you |
+| 5 | Microscope: a studied specimen counts as two | Gas pockets. Never burn a flare in gas |
+| 6 | Door wedges: a closed door holds three times as long | The lamps are weak |
+| 7 | Harpoon gun: one shot that drives the creature out | Black eggs everywhere. It wants them back |
+
+The creature learns new things as well.
+
 If you die, you are dead until the next night. You watch through the security cameras and can tap on their speakers to warn the others.
 
 ## Keys
@@ -47,6 +62,10 @@ If you die, you are dead until the next night. You watch through the security ca
 | F | Flashlight |
 | G | Drop a flare |
 | H | Use a bandage |
+| R | Throw a noise maker (from night 2) |
+| V | Motion tracker (from night 4) |
+| X | Wedge a closed door (from night 6) |
+| Left mouse button | Close the claw, shoot the harpoon gun |
 | Q | Drop what you carry |
 | T | Talk on the intercom (typing) |
 | Space | Hold your breath while hiding |

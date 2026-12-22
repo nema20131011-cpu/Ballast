@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """Everything that moves or changes in the boat: doors, lockers, screens, the arm, water, items, bodies, hands and lights."""
 import math
 import random
@@ -12,6 +12,7 @@ from . import shared as S
 from .gfx import CCTV, MAIN, SHADOW
 
 TEAM = [(.95, .42, .08), (.15, .50, .85), (.80, .75, .15), (.25, .70, .30), (.75, .18, .18), (.60, .35, .80)]
+INKS = [tuple(.2 + .8 * v / max(c) for v in c) + (1,) for c in TEAM]          # the same colours, bright enough to read
 DOOR_HANG = [  # hinge x, y, heading when shut, how far it swings
     (-.47, -8.05, 0, -100), (-.47, 8.05, 0, 100), (-.95, -6.07, 90, 100), (-.95, 2.13, 90, 100), (.95, -3.07, 90, -100), (.95, 4.93, 90, -100), (-2.77, -8.05, 0, -100), (-2.77, 8.05, 0, 100), (1.53, 0, 0, 100)]
 ARM_BASE = V(0, 17.9, -.35)
@@ -44,7 +45,7 @@ class Canvas:
 class Hands(rig.Body):
     """Your own arms. The rest of the body is folded away behind the camera."""
     def __init__(self, g):
-        super().__init__(g, "crew", rig.CREW, rig.CREW_ENDS); self.np.hide(SHADOW | CCTV); self.np.setAttrib(DepthOffsetAttrib.make(0, 0.0, .12)); self.lag = V(0, 0, 0); self.last = None; self.reach = 0.0; self.throw = 0.0; self.heal = 0.0
+        super().__init__(g, "crew", rig.CREW, rig.CREW_ENDS); self.np.hide(SHADOW | CCTV); self.np.setAttrib(DepthOffsetAttrib.make(0, 0.0, .12)); self.lag = V(0, 0, 0); self.last = None; self.reach = 0.0; self.throw = 0.0; self.heal = 0.0; self.device = False
 
     def update(self, dt, cam, h, p, torch, item, bob, run, struggle, using):
         self.t += dt; t = self.t; s = lambda k, v, r=11.0: self.s(k, v, r, dt)
@@ -61,6 +62,7 @@ class Hands(rig.Body):
             elif sg > 0: tg = V(.235 - .02 * run, .40 - .05 * run, -.225 - .05 * run) if torch is not None else V(.34, .20, -.62)
             elif th > 0: k = math.sin((1 - th) * math.pi); tg = V(-.20 + .10 * k, .30 + .32 * k, -.12 + .20 * k)
             elif item: tg = V(-.20, .47, -.215)
+            elif self.device: tg = V(-.17, .36, -.30)
             else: tg = V(-.30, .22, -.60) + V(.20, .34, .42) * rc
             tg = s("t" + sd, tg + self.lag * (1.0 if sg > 0 else .8) + sway, 13); self.par2 = None; P["clav" + sd] = sh; Q["clav" + sd] = ident; P[a] = sh; self.hand(sd, sh, tg, V(sg * .55, -.2, -1))
         for n, i in self.idx.items():
@@ -91,6 +93,7 @@ class View:
         for s in (0, 180):
             a = d.attachNewNode("c"); a.setPos(0, 11.4, .175); a.setH(s); h = a.attachNewNode("h"); h.setX(.92); c = g.part("cover", h); c.setX(-.92); self.cover.append(h)
         self.lever = g.part("lever"); self.lever.setPos(1.075, 4.35, 1.36); self.lever.setH(90); self.leverv = 0.0
+        self.rack = g.part("rack"); self.rack.setPos(1.02, S.RACK[1], 1.45); self.rack.hide(); self.wedges = {}; self.lures = {}; self.sampler = 0.0; self.gasd = 0.0
         self.string = g.part("string"); self.drill = 0.0; self.drill_on = 0.0
         self.water = []
         for i, (x0, y0, x1, y1, _) in enumerate(S.ROOMS): w0, w1 = (x0 - .22 if x0 < -2 else x0 - .06), (x1 + .22 if x1 > 2 else x1 + .06); p = g.quad(w1 - w0, y1 - y0 + .2, d, g.sh_water); p.setPos((w0 + w1) / 2, (y0 + y1) / 2, 0); p.setShaderInput("wat", (1, 1, .45, 0)); g.blend(p, "transparent", 5); p.hide(); self.water.append(p)
@@ -100,13 +103,15 @@ class View:
         # the claw arm
         self.arm_l = [g.part("link"), g.part("link")]; self.wrist = g.part("wrist"); self.fingers = [g.part("finger", self.wrist) for _ in range(3)]; self.arm = [0.0, 20.0, .6, 0.0, 0]; self.arm_v = [0.0, 20.0, .6, 0.0]; self.jaw = None; self.jaw_id = 0; self.wrist.setScale(1.5)
         for i, f in enumerate(self.fingers): f.setZ(-.20)
-        self.spec = {}; self.items = {}; self.flares = []; self.crew = {}; self.ten = rig.Tenant(g); self.ten.show(False); self.hands = Hands(g); self.torch = g.part("torch"); self.torch.hide(SHADOW | CCTV); [q.setShaderInput("boost", (.16, .15, .13, 1)) for q in (self.torch, self.hands.np)]; self.torch.setAttrib(DepthOffsetAttrib.make(0, 0.0, .12)); self.held = None; self.held_id = 0; self.dust = 0.0
+        self.spec = {}; self.items = {}; self.item_s = {}; self.flares = []; self.crew = {}; self.ten = rig.Tenant(g); self.ten.show(False); self.hands = Hands(g); self.torch = g.part("torch"); self.torch.hide(SHADOW | CCTV); [q.setShaderInput("boost", (.16, .15, .13, 1)) for q in (self.torch, self.hands.np)]; self.torch.setAttrib(DepthOffsetAttrib.make(0, 0.0, .12)); self.held = None; self.held_id = 0; self.dust = 0.0
         # screens
         self.scr = {}; self.cctv_page = 0; self.cctv_t = 0.0
         def scr(name, w, h, x, y, z, hd, tex, reg=(0, 0, 1, 1)): p = g.quad(w, h, d, g.sh_screen); p.setPos(x, y, z); p.setHpr(hd, 90, 0); p.setTexture(tex); p.setShaderInput("reg", reg); p.setShaderInput("scr", (1, 0, 0, 0)); p.hide(SHADOW); self.scr[name] = p
         self.c_helm = Canvas(g, 448, 512, "helm"); self.c_arm = Canvas(g, 512, 246, "armscr"); scr("helm", .44, .50, 2.861, 2.35, 1.10, -90, self.c_helm.tex); scr("arm", .56, .27, 0, 16.231, .955, 0, self.c_arm.tex)
         self.fall = np.zeros((96, 128, 4), np.uint8); self.fall_t = Texture("fall"); self.fall_t.setup2dTexture(128, 96, Texture.T_unsigned_byte, Texture.F_rgba); self.fall_t.setMagfilter(SamplerState.FT_linear); self.upload_fall(); scr("sonar", .74, .52, -2.861, 3.74, 1.11, 90, self.fall_t); self.fall_dt = 0.0
         for i in range(4): scr(f"cctv{i}", .84, .44, 2.811, 5.09 - (i % 2) * .95, 1.65 - (i // 2) * .54, -90, g.cctv_tex, (i % 2 * .5, .5 - i // 2 * .5, .5, .5))
+        self.tracker = g.part("tracker"); self.tracker.hide(); self.tracker.hide(SHADOW | CCTV); self.tracker.setShaderInput("boost", (.16, .15, .13, 1)); self.trk = np.zeros((72, 72, 4), np.uint8); self.trk_t = Texture("trk"); self.trk_t.setup2dTexture(72, 72, Texture.T_unsigned_byte, Texture.F_rgba); self.trk_t.setMagfilter(SamplerState.FT_linear); y, x = np.mgrid[0:72, 0:72] / 35.5 - 1; self.trk_xy = x, y; r = np.hypot(x, y); self.trk_bg = sum(np.exp(-((r - q) * 30) ** 2) for q in (.32, .64, .95)) * .22 + (np.abs(x) < .02) * (r < .95) * .12 + (np.abs(y) < .02) * (r < .95) * .12
+        p = g.quad(.118, .100, self.tracker, g.sh_screen); p.setPos(0, -.0225, .013); p.setHpr(0, 90, 0); p.setTexture(self.trk_t); p.setShaderInput("reg", (0, 0, 1, 1)); p.setShaderInput("scr", (1.6, .02, 0, 0)); self.trk_s = p; self.trk_d = 0.0; self.up = 0.0
         self.signs(); self.hint_noise = 0.0
 
     def signs(self):
@@ -153,19 +158,29 @@ class View:
         if k == "jar": g.part("jar", n); s = g.part("s_" + it["s"], n); s.setScale(.40); s.setZ(.025); q = g.part("glass", n); q.setShader(g.sh_glass); q.setShaderInput("glass", (.13, .17, .15, .12)); q.setTwoSided(True); g.blend(q, "transparent", 7)
         elif k == "core": g.part("core", n)
         elif k == "tape": g.part("tape", n)
+        elif k == "vial": g.part("vial", n)
+        elif k == "harpoon": g.part("harpoon", n); it["s"] and g.part("spear", n)
         else: g.part("filter", n)
         return n
 
-    def sync_items(self, items, me):
+    def shelf_z(self, it):
+        """How high a thing lies that nobody carries."""
+        k, x, y = it["k"], it["x"], it["y"]; at = lambda a, b: abs(x - a) < .1 and abs(y - b) < .1
+        return .925 if k == "jar" and at(1.45, 15.2) else .79 if k == "tape" and at(-2.1, 2.9) else .845 if k == "vial" and at(-2.1, 12.62) else 1.42 if k == "harpoon" and at(*S.RACK) else .01
+
+    def sync_items(self, items, me, cam):
         for i in list(self.items):
-            if i not in items: self.items.pop(i).removeNode()
+            if i not in items or self.item_s.get(i) != items[i]["s"]: self.items.pop(i).removeNode()
         for i, it in items.items():
-            if i not in self.items: self.items[i] = self.new_item(it)
+            if i not in self.items: self.items[i] = self.new_item(it); self.item_s[i] = it["s"]
             n = self.items[i]; h = it["h"]
             if h == -1:
-                r = S.room_at(it["x"], it["y"]); z = .925 if it["k"] == "jar" and abs(it["x"] - 1.45) < .1 and abs(it["y"] - 15.2) < .1 else .01; n.show(); n.setShaderInput("boost", (0, 0, 0, 1)); n.setMat(LMatrix4f.identMat()); n.setPos(it["x"], it["y"] - (.05 if z < .5 else -.2), z); n.setH(i * 77 % 360); n.show(SHADOW | CCTV)
-                if it["k"] == "tape" and abs(it["x"] + 2.1) < .1 and abs(it["y"] - 2.9) < .1: n.setPos(-2.62, 2.98, .79)
-            elif h == me: n.show(); n.hide(SHADOW | CCTV); n.setShaderInput("boost", (.34, .32, .28, 1)); m = self.hands.grip("L"); off = {"jar": -.12, "core": -.18, "tape": 0, "filter": -.12}[it["k"]]; n.setMat(LMatrix4f.translateMat(-.01, .035, off) * m) if it["k"] != "tape" else n.setMat(LMatrix4f.rotateMat(62, V(1, 0, 0)) * LMatrix4f.translateMat(.02, .07, .03) * m)
+                r = S.room_at(it["x"], it["y"]); z = self.shelf_z(it); n.show(); n.setShaderInput("boost", (0, 0, 0, 1)); n.setMat(LMatrix4f.identMat()); n.setPos(it["x"], it["y"] - (.05 if z < .5 else -.2), z); n.setH(i * 77 % 360); n.show(SHADOW | CCTV)
+                if it["k"] == "tape" and z > .5: n.setPos(-2.62, 2.98, .79)
+                elif it["k"] == "vial" and z > .5: n.setPos(-2.80, 12.92, .845)
+                elif it["k"] == "harpoon": n.setPosHpr(*((1.075, it["y"], 1.42, 0, 0, 0) if z > .5 else (it["x"], it["y"], .03, i * 77 % 360, 0, 90)))
+            elif it["k"] == "harpoon" and h == me: n.show(); n.hide(SHADOW | CCTV); n.setShaderInput("boost", (.20, .19, .16, 1)); k = self.hands.throw; n.setMat(LMatrix4f.rotateMat(6 + 10 * k, V(1, 0, 0)) * LMatrix4f.rotateMat(-7, V(0, 0, 1)) * LMatrix4f.translateMat(-.17, .40 - .10 * k, -.235) * cam)
+            elif h == me: n.show(); n.hide(SHADOW | CCTV); n.setShaderInput("boost", (.34, .32, .28, 1)); m = self.hands.grip("L"); off = {"jar": -.12, "core": -.18, "tape": 0, "filter": -.12, "vial": -.13}[it["k"]]; n.setMat(LMatrix4f.translateMat(-.01, .035, off) * m) if it["k"] != "tape" else n.setMat(LMatrix4f.rotateMat(62, V(1, 0, 0)) * LMatrix4f.translateMat(.02, .07, .03) * m)
             elif h in self.crew: b = self.crew[h]; w = b.world("handL", V(0, .06, -.08)); n.show(); n.setMat(LMatrix4f.identMat()); n.setPos(w.x, w.y, w.z - .08); n.setH(b.h)
             else: n.hide()
 
@@ -209,7 +224,7 @@ class View:
         # light in each room
         br, on = env.get("br", [1] * 7), env.get("b", 100) > 0 and not env.get("bo"); low = env.get("b", 100) / max(1, env.get("cap", 100)); mon = st.mon
         for i in range(7):
-            tg = 1.0 if br[i] and on else 0.0
+            tg = (.45 if st.phase == "night" and S.cave_kind(st.night) == "dark" else 1.0) if br[i] and on else 0.0
             if tg and low < .12: tg = .62 + .12 * math.sin(t * 2.1 + i)
             if mon and night and mon[4] != M.HIDDEN and self.near_room(mon, i): self.flick[i] = max(self.flick[i], self.r.random() * .9 if self.r.random() < dt * 7 else 0)
             elif self.r.random() < dt * .04: self.flick[i] = .8
@@ -227,6 +242,7 @@ class View:
         for i, n in enumerate(self.water): z = self.fl[i]; (n.show(), n.setZ(z), n.setShaderInput("wat", (.8, 1, min(.62, .15 + z * 1.6), 0))) if z > .012 else n.hide()
         for i, s in st.leaks.items():
             x, y, z, r = S.LEAKS[i]; sd = (-1 if x > 0 else 1, 0) if abs(x) > 3 else (0, 1 if y < 0 else -1); x, y = (x - .05 * -sd[0], y) if sd[0] else (x, y); k = 3 if self.r.random() < .5 + s else 1; g.emit(k * 2, (x, y, z), (sd[0] * 3.4 * (.5 + s), sd[1] * 3.4 * (.5 + s), .7), .012, .20, (.30, .36, .37, .40), .0075, .85, 0, 6.5, self.fl[r] if r < 7 else 0); self.steam(x + sd[0] * .15, y + sd[1] * .15, z, (sd[0] * .9, sd[1] * .9, 0), 1) if self.r.random() < .06 else None
+        self.extras(dt, st, me, cam, night, room)
         # dust hangs in the air and shows up in the beam of a flashlight; outside it is marine snow
         self.dust += dt * (55 if room == 7 else 26)
         while self.dust > 1: self.dust -= 1; o = V(self.r.uniform(-2.2, 2.2), self.r.uniform(.3, 5.5), self.r.uniform(-1.6, 1.6)); p = cam.xformPoint(o); g.emit(1, tuple(p), (.02, .02, -.02 if room == 7 else .01), 0, .03, (.8, .8, .75, .30 if room == 7 else .22), .0045 if room == 7 else .0026, 5.5, 0)
@@ -253,15 +269,37 @@ class View:
         elif not T.np.isHidden(): T.show(False)
         # your own hands and light
         H = self.hands; H.np.setShaderInput("team", V(*TEAM[(st.me or 0) % 6]))
+        H.device = me.tracker
         if me.hands: H.np.show(); H.np.hide(SHADOW | CCTV); H.update(dt, cam, me.h, me.p, True, me.item, me.bob, me.run, me.held, me.using); self.torch.show(); self.torch.hide(SHADOW | CCTV); self.torch.setMat(LMatrix4f.rotateMat(4, V(0, 0, 1)) * H.grip("R"))
         else: H.np.hide(); self.torch.hide()
         if me.light > .01: k = me.light; d = V(me.beam); q = V(cam.xformPoint(V(.17, .06, -.13))) if me.hands else V(cp); spots.insert(0, dict(pos=tuple(q), dir=tuple(d), col=(15 * k, 13.8 * k, 11.2 * k), room=min(6, room), cos=.875, range=17))
         if st.arm_light: spots.insert(0, dict(pos=(self.arm_v[0] - .5, self.arm_v[1] - 1.5, self.arm_v[2] + 1.3), dir=tuple(V(.22, .72, -.85).normalized()), col=(15, 15, 13.5), room=7, cos=.78, range=9))
         g.spots = spots[:4]
-        self.sync_items(st.items, st.me); self.sync_spec(st.spec); self.pose_arm(dt, st.jaw)
+        self.sync_items(st.items, st.me, cam); self.sync_spec(st.spec); self.pose_arm(dt, st.jaw)
         # the drill pipe hangs over the moon pool
         busy = env.get("busy", {}); self.drill_on = smooth(self.drill_on, 1.0 if "drill" in busy else 0.0, 1.2, dt); self.drill += dt * 300 * self.drill_on; self.string.setPos(0, 11.4, 2.45 - 3.6 * rig.ease(self.drill_on) + .01 * math.sin(t * 40) * self.drill_on); self.string.setH(self.drill % 360)
         self.screens(dt, st, room, night)
+
+    def extras(self, dt, st, me, cam, night, room):
+        """The things that come with later nights: rack, wedges, noise makers, gas and the motion tracker."""
+        g, env, t = self.g, st.env, self.t; n = st.night if st.phase == "night" else 0; self.rack.show() if n and S.has("harpoon", n) else self.rack.hide(); wd = env.get("wd", {}) if n else {}
+        for i in [i for i in self.wedges if i not in wd]: self.wedges.pop(i).removeNode()
+        for i, s in wd.items():
+            if i not in self.wedges: x, y, ax = S.DOORS[int(i)][:3]; p = self.wedges[i] = g.part("wedge"); p.setScale(1.25); p.setPos(x + (.10 * s if ax == "x" else .14), y + (.10 * s if ax == "y" else .14), .005); p.setH((0 if s > 0 else 180) if ax == "y" else (-90 if s > 0 else 90))
+        ids = {id(f) for f in st.lures}
+        for i in [i for i in self.lures if i not in ids]: self.lures.pop(i).removeNode()
+        for f in st.lures:
+            p = self.lures.get(id(f)) or self.lures.setdefault(id(f), g.part("lure")); a = f["a"]; p.setPos(f["fx"] + (f["x"] - f["fx"]) * a, f["fy"] + (f["y"] - f["fy"]) * a, 1.3 * (1 - a) + 1.6 * a * (1 - a) + (.012 * abs(math.sin(t * 60)) if a >= 1 else 0)); p.setHpr(720 * a + (6 * math.sin(t * 70) if a >= 1 else 0), 500 * (1 - a), 0)
+        for r in env.get("gas", []) if n else []:
+            q = S.ROOMS[r]
+            if self.r.random() < dt * 46: g.emit(1, (self.r.uniform(q[0] + .2, q[2] - .2), self.r.uniform(q[1] + .2, q[3] - .2), self.r.uniform(.1, 1.5)), (.05, .05, .10), .3, .08, (.17, .22, .07, .11), .30, 4.5, 2)
+        self.up = smooth(self.up, 1.0 if me.tracker and me.hands else 0.0, 9, dt)
+        if self.up < .02: self.tracker.hide(); return
+        self.tracker.show(); self.tracker.hide(SHADOW | CCTV); m = LMatrix4f.rotateMat(-16, V(1, 0, 0)) * LMatrix4f.rotateMat(10, V(0, 0, 1)) * LMatrix4f.translateMat(-.155 + self.hands.lag.x, .36, -.125 - .30 * (1 - self.up) + .004 * math.sin(me.bob) + self.hands.lag.z) * cam; self.tracker.setMat(m); self.trk_d -= dt
+        if self.trk_d < 0:
+            self.trk_d = .05; x, y = self.trk_xy; v = self.trk_bg + .03; red = np.zeros_like(v); w = 1 - me.beep / 1.3; v = v + .30 * np.exp(-((np.hypot(x, y) - w * 1.05) * 16) ** 2) * (1 - w)
+            for a, b, k, f in st.ping: blob = np.exp(-((x - a) ** 2 + (y - b) ** 2) * (75 if k else 210)) * f; v = v + blob * (1.2 if k else .7); red = red + blob * (1.5 if k else 0)
+            q = self.trk; q[..., 0] = np.clip(v * 95 - red * 90, 0, 255); q[..., 1] = np.clip(v * 235, 0, 255); q[..., 2] = np.clip(v * 80 + red * 255, 0, 255); q[..., 3] = 255; self.trk_t.setRamImage(PTA_uchar(q.tobytes()))
 
     def near_room(self, m, i): x0, y0, x1, y1, _ = S.ROOMS[i]; return x0 - 1.2 < m[0] < x1 + 1.2 and y0 - 1.2 < m[1] < y1 + 1.2
 
@@ -291,5 +329,5 @@ class View:
         for i in list(self.items): self.items.pop(i).removeNode()
         for i in list(self.spec): self.spec.pop(i).removeNode()
         for b in self.crew.values(): b.torch.removeNode(); b.remove()
-        self.inside(-1)
+        self.inside(-1); [p.removeNode() for d in (self.wedges, self.lures) for p in d.values()]; self.wedges.clear(); self.lures.clear(); self.rack.hide(); self.tracker.hide()
         self.crew = {}; self.ten.show(False); self.arm = [0.0, 20.0, .6, 0.0, 0]

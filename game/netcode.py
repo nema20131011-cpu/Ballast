@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """Networking. TCP for things that must arrive, UDP for positions (with TCP as the fallback).
 Messages are plain JSON: nothing that arrives from the network is ever run as code."""
 import json

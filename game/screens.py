@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """The pages outside the night itself: menu, joining, lobby, settings, descent, result. Plain words on black, left aligned."""
 import math
 import random
@@ -15,7 +15,7 @@ HOW = [("The job", "Each night your old research boat sits in a deeper cave. Col
        ("The boat", "The generator charges the battery but it is loud. The scrubber cleans the air until its filter is used up. Leaks flood rooms and trip breakers. The helm screen in the control room shows it all."),
        ("The other one", "Something black and very tall lives outside. It finds ways in through the moon pool and the vents. It hears running, drilling and the generator. It remembers where you hide. Light in its eyes and burning flares push it back, but not for long."),
        ("If you die", "You watch through the security cameras until the next night. You can tap on their speakers to warn the others, or to draw it away.")]
-KEYS = [("W A S D", "Walk"), ("Shift", "Run"), ("C", "Crouch"), ("E", "Use, take, open"), ("F", "Flashlight"), ("G", "Drop a flare"), ("H", "Use a bandage"), ("Q", "Drop what you carry"), ("T", "Talk on the intercom"), ("Space", "Hold your breath while hiding"), ("Esc", "Pause menu"), ("F11", "Full screen")]
+KEYS = [("W A S D", "Walk"), ("Shift", "Run"), ("C", "Crouch"), ("E", "Use, take, open"), ("F", "Flashlight"), ("G", "Drop a flare"), ("H", "Use a bandage"), ("R", "Throw a noise maker, from night 2"), ("V", "Motion tracker, from night 4"), ("X", "Wedge a closed door, from night 6"), ("Q", "Drop what you carry"), ("T", "Talk on the intercom"), ("Space", "Hold your breath while hiding"), ("Esc", "Pause menu"), ("F11", "Full screen")]
 WHY = dict(crew="Nobody was left to bring the boat up.", hull="The hull gave way.", clock="Morning came before the work was done.", early="You blew the tanks and got away.")
 
 
@@ -78,12 +78,17 @@ class Screens:
         self.from_ = from_ or self.from_; self.open("how", .84); self.title("How to play"); y = .58
         for h, t in HOW: self.text(h, self.x, y, .054, BONE, "bold"); l = self.text(t, self.x, y - .068, .043, DIM, wrap=1.62); y -= .068 + l.height() + .055
         x = .52; y = .58; self.text("Controls", x, y, .054, BONE, "bold"); y -= .080
-        for k, t in KEYS: self.text(k, x, y, .044); self.text(t, x + .26, y, .044, DIM); y -= .072
+        for k, t in KEYS: self.text(k, x, y, .044); self.text(t, x + .26, y, .044, DIM); y -= .068
         self.button("Back", self.x, -.86, self.back)
 
     def pause(self):
         g = self.g; self.open("pause", .66); self.from_ = "pause"; self.title("Paused"); self.text("The night goes on while this page is open.", self.x, .66, .046, DIM); g.update_note and self.text(g.update_note, self.x, -.88, .046, DIM); y = .40
         for s, f in (("Continue", g.key_esc), ("Settings", lambda: self.settings("pause")), ("How to play", lambda: self.how("pause")), ("Close the boat for everyone" if g.host and len(g.st.players) > 1 else "Leave the boat", g.leave)): self.button(s, self.x, y, f, .070); y -= .125
+        n = g.st.night; x = .05; y = .76; c = S.cave_kind(n)
+        if c: self.text("This cave", x, y, .054, BONE, "bold"); l = self.text(S.CAVE[c], x, y - .066, .044, DIM, wrap=self.ar - .20 - x); y -= .066 + l.height() + .06
+        q = [S.NEW[i] for i in S.NEW if i <= n]
+        if q: self.text("What you have so far", x, y, .054, BONE, "bold"); y -= .080
+        for a, b, _ in q: self.text(a, x, y, .046); l = self.text(b, x, y - .050, .042, DIM, wrap=self.ar - .20 - x); y -= .050 + l.height() + .034
 
     def lobby(self):
         """The dock: who is here, what the next night asks, and what the money can buy."""
@@ -96,7 +101,7 @@ class Screens:
     def draw_lobby(self):
         g, s = self.g, self.g.st; key = str((s.night, s.money, s.up, s.need, [(p.id, p.name) for p in s.players.values()]))
         if key == self.key: return
-        self.open("lobby"); self.key = key; from .client import cave; from .view import TEAM; c, d = cave(s.night); a, b = s.need; self.title(f"Night {s.night}"); self.text(f"{c}, {d} meters down", self.x, .67, .054, DIM); self.text(f"The company wants {a} specimens and {b} recording{'s' * (b > 1)}.", self.x, .575, .048); y = .44; first = min(s.players, default=0); self.text("Crew", self.x, y, .054, BONE, "bold")
+        self.open("lobby"); self.key = key; from .client import cave; from .view import TEAM; c, d = cave(s.night); a, b = s.need; self.title(f"Night {s.night}"); self.text(f"{c}, {d} meters down", self.x, .67, .054, DIM); self.text(f"The company wants {a} specimens and {b} recording{'s' * (b > 1)}.", self.x, .575, .048); s.night in S.NEW and self.text(f"New tonight: {S.NEW[s.night][0].lower()}", self.x, .505, .048, GREEN); y = .41; first = min(s.players, default=0); self.text("Crew", self.x, y, .054, BONE, "bold")
         for i, p in sorted(s.players.items()): y -= .068; Rect(self.ui, self.x, y + .002, self.x + .016, y + .034, TEAM[i % 6] + (1,)); self.text(p.name + (" is the host" if i == first and len(s.players) > 1 else ""), self.x + .04, y, .048)
         if g.host and not g.host.solo:
             y -= .13; ad = netcode.my_addresses(); self.text("Friends join with this address", self.x, y, .054, BONE, "bold")
@@ -129,7 +134,8 @@ class Screens:
         self.button("Back to the dock", self.x, -.86, self.lobby, .070)
 
     def descent(self):
-        g, s = self.g, self.g.st; self.open("descent", 0); from .client import cave; g.lock(False); g.audio.only("dread", fade=.4); g.audio.song("dread", .6, .3); g.sfx("dive_alarm", None, .55); g.hud.hide(); self.build_dive(); c, d = cave(s.night); self.d1 = d; self.t = 0; self.nl = self.text(f"Night {s.night}", self.x, -.60, .060, DIM); self.cl = self.text(c, self.x, -.70, .090, BONE, "bold"); self.dl = self.text("", self.x, -.82, .060); self.tip = self.text(random.choice(S.TIPS), self.ar - .20, -.82, .046, DIM, align=RIGHT); self.bang = [3.4, 6.1, 8.8, 11.2]
+        g, s = self.g, self.g.st; self.open("descent", 0); from .client import cave; g.lock(False); g.audio.only("dread", fade=.4); g.audio.song("dread", .6, .3); g.sfx("dive_alarm", None, .55); g.hud.hide(); self.build_dive(); c, d = cave(s.night); self.d1 = d; self.t = 0; self.nl = self.text(f"Night {s.night}", self.x, -.60, .060, DIM); self.cl = self.text(c, self.x, -.70, .090, BONE, "bold"); self.dl = self.text("", self.x, -.82, .060); self.tip = self.text(random.choice(S.TIPS), self.ar - .20, -.82, .046, DIM, align=RIGHT); self.bang = [3.4, 6.1, 8.8, 11.2]; self.news = []; y = .78; new = S.NEW.get(s.night); k = S.cave_kind(s.night)
+        for h, t in ([(new[0], new[1])] if new else []) + ([("This cave", S.CAVE[k])] if k else []) + ([("The other one", new[2])] if new else []): self.news += [Label(self.ui, h, self.x, y, .058, GREEN if new and h == new[0] else BONE, "bold")]; l = Label(self.ui, t, self.x, y - .066, .048, BONE, "text", LEFT, None, 1.35); self.news.append(l); y -= .066 + l.height() + .055
 
     # ------------------------------------------------------------------------------ the pictures behind the pages
     def build_dive(self):
@@ -159,7 +165,7 @@ class Screens:
         top = V(200 - 1.5, -2.5, 5.2); d = V(200, 0, 0) - top; d.normalize(); b.append(dict(pos=tuple(top), dir=tuple(d), col=(4.2, 6.0, 6.4), room=7, cos=.80, range=13)); g.spots = b; g.points = []; g.floods = 0.10
         for _ in range(int(dt * 160 + random.random())): p = c + V(random.uniform(-3, 3), random.uniform(-1, 6), random.uniform(-3, 2)); g.emit(1, tuple(p), (0, 0, 1.6), 0, .06, (.75, .85, .85, .26), .010, 2.4, 0)
         if random.random() < dt * 14: p = m.xformPoint(V(random.uniform(-2, 2), random.uniform(-16, 14), 4)); g.emit(3, tuple(p), (0, 0, 2.4), .05, .1, (.8, .95, .95, .40), .022, 1.6, 0)
-        g.nv = .05; post.update(room=7, all=True, under=1, exposure=1.6, fade=min(1, t / 1.6) * (1 - rig.ease((t - 12.2) / .8))); q = rig.ease(k); self.dl.set(f"{12 + (self.d1 - 12) * q:.0f} meters"); f = min(1, t / 1.5) * (1 - rig.ease((t - 12.2) / .7)); [l.alpha(f) for l in (self.nl, self.cl, self.dl, self.tip)]
+        g.nv = .05; post.update(room=7, all=True, under=1, exposure=1.6, fade=min(1, t / 1.6) * (1 - rig.ease((t - 12.2) / .8))); q = rig.ease(k); self.dl.set(f"{12 + (self.d1 - 12) * q:.0f} meters"); f = min(1, t / 1.5) * (1 - rig.ease((t - 12.2) / .7)); [l.alpha(f) for l in [self.nl, self.cl, self.dl, self.tip] + self.news]
         A.loop("under", "under_loop", None, .55); A.loop("ball", "ballast_loop", None, .5 * (1 - k)); A.loop("mot", "motor_loop", None, .45 * (1 - max(0, k - .8) * 5)); A.loop("amb", "amb_loop", None, .3)
         if self.bang and t > self.bang[0]: self.bang.pop(0); G.sfx("groan", None, .35 + .3 * k); G.shake(.3); self.ping = 1
         A.duck = max(.05, 1 - rig.ease((t - 12.4) / .6)); A.update(dt, (200, 0, 0), 0, 7, G.view.door)

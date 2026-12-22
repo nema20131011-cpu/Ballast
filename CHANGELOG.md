@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+- The name above a person has the colour of that person.
+- Every night from night 2 to night 7 brings something new, always in the same order. The lobby and the descent tell you what it is, and the pause menu lists what you have so far.
+  - Night 2: noise maker (R). A current pulls at the claw arm.
+  - Night 3: water sampler, a new quiet job in the sampling bay. Sounds carry further in this cave.
+  - Night 4: motion tracker (V). The intercom only reaches people near you, and the creature can put the lights out before it comes in.
+  - Night 5: microscope, a new job in the lab. A studied specimen counts as two. Gas pockets fill rooms, and gas explodes when a flare burns in it. The creature breaks machines.
+  - Night 6: door wedges (X). The lamps are weak, and the creature sometimes only pretends to leave.
+  - Night 7: harpoon gun with one shot, on the wall of the control room. Black eggs lie everywhere.
+- New rare finds on the sea floor: a bottle, a diving glove and a black pearl.
+- From night 8 on the caves come back in the same order, deeper and harder.
+- The lab has a better looking microscope.
+- The game is harder, most of all for a full crew. The creature comes sooner and more often, stays longer, walks and runs faster, hits harder, gets used to the flashlight sooner and looks into more hiding places. From night 6 on it takes three flares to drive it out. The boat breaks down more often.
+- Fixed: the host's game could stop when the creature pulled somebody out of a locker and lost them right after.
+
 ## 1.1.0
 
 - The others have their names above their heads. You only see a name when you could see the person: not through walls, not when they hide.

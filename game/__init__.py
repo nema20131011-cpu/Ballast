@@ -1,2 +1,2 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """The parts of the game. Start it with play_ballast.bat, not from here."""

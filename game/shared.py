@@ -1,9 +1,9 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
@@ -71,6 +71,7 @@ PROPS = [
     (-1.0, 15.3, 1.0, 16.6, 1.2, "arm"),
     (2.35, 9.2, 3.25, 10.6, 1.5, "drill"),
     (-3.25, 9.6, -2.7, 10.8, 1.9, "lockerB"),
+    (-3.25, 12.2, -2.7, 13.05, 1.2, "sampler"),
     (-3.25, 14.4, -2.2, 15.8, 1.1, "crates"),
     (2.2, 14.6, 3.25, 15.9, 1.1, "crates"),
 ]
@@ -104,7 +105,11 @@ STATIONS = {
     "pump": (-2.4, -16.2, 1.0, ENGINE, "Bilge pump"),
     "charger": (2.0, -14.95, 1.1, ENGINE, "Recharge flashlight"),
     "charger2": (2.45, 5.9, 1.1, CONTROL, "Recharge flashlight"),
+    "sampler": (-2.65, 12.62, 1.0, BAY, "Water sampler"),
+    "scope": (2.75, -6.95, 1.1, LAB, "Microscope"),
 }
+CONSOLES = ("arm", "drill", "sonar", "sampler", "scope")      # one person at a time sits down at these
+RACK = (1.08, 2.2)                                           # the harpoon gun hangs here
 SPAWNS = [(-0.4, -1.0), (0.4, -1.0), (-0.4, 1.0), (0.4, 1.0), (-0.4, 3.2), (0.4, 3.2)]
 
 # ------------------------------------------------------------------------------- samples
@@ -116,7 +121,43 @@ SPECIMENS = {  # id: (name, pay, note, how often, grip needed 0..1)
     "tooth": ("Fossil tooth", 85, "Eighteen centimetres. Worn on one side.", 2, .62),
     "buckle": ("Diver's helmet valve", 95, "Brass. Stamped 1961. We are the first boat here.", 1, .68),
     "egg": ("Black egg", 160, "Warm. It should not be warm.", 1, .42),
+    "bottle": ("Bottle with a letter", 90, "It says: do not take the eggs.", 1, .26),
+    "glove": ("Diving glove", 120, "Heavy. There is still something in it.", 1, .48),
+    "pearl": ("Black pearl", 170, "It has a pupil.", 1, .34),
 }
+RARE = {"buckle": 1, "egg": 2, "bottle": 2, "glove": 4, "pearl": 6}      # from which night, and only one of each on the sea floor
+WATER = {  # id: (name, pay, note)
+    "brine": ("Black brine", 55, "So salty that nothing rots in it."),
+    "old": ("Very old water", 70, "It has not seen the surface since the last ice age."),
+    "film": ("Oily water", 65, "The film on top moves away from the light."),
+    "red": ("Red water", 95, "Iron, says the label. The label is older than the boat."),
+}
+
+# ------------------------------------------------------------------------------- what is new on which night
+FROM = dict(lure=2, sampler=3, tracker=4, scope=5, wedge=6, harpoon=7)
+NEW = {  # night: (what the crew gets, how it works), what the creature has learned
+    2: ("Noise maker", "On the supply shelf. Throw it with R. It rings, and the creature goes to look.", "It can hang from the ceiling and reach down from the vents."),
+    3: ("Water sampler", "In the sampling bay. A bottle of water counts as a specimen, and the pump is quiet.", "It can grab you. It also writes messages with your friends' names."),
+    4: ("Motion tracker", "Take it out with V. It shows what moves near you, but it beeps.", "It cuts the lights before it comes in."),
+    5: ("Microscope", "On the bench in the lab. A specimen you have studied counts as two.", "It breaks things in the engine room."),
+    6: ("Door wedges", "On the supply shelf. Look at a closed door and press X. The door holds three times as long.", "Sometimes it only pretends to leave. It now takes three flares to drive it out."),
+    7: ("Harpoon gun", "On the wall in the control room. One shot. A hit drives the creature out of the boat.", "It is faster now."),
+}
+CAVE = {  # what is special about a cave
+    "current": "A strong current runs through this cave. It pulls the claw arm to the side.",
+    "echo": "This cave echoes. Every noise carries further.",
+    "radio": "The radio does not work here. Only people near you can hear you.",
+    "gas": "Gas leaks into the boat. Do not breathe it for long, and never light a flare in it.",
+    "dark": "The battery is weak down here. The lamps only burn at half strength.",
+    "eggs": "Black eggs lie everywhere. It gets angry while one of them is on board.",
+}
+
+
+def has(what, night): return night >= FROM[what]
+
+
+def cave_kind(night):
+    return None if night < 2 else list(CAVE)[(night - 2) % len(CAVE)]
 CORE = ("Rock core", 65, "The layers are bent, as if something pushed from below.")
 SIGNALS = {  # id: (name, pay, note, real-world explanation)
     "bloop": ("The Bloop", 90, "Heard across 5,000 km in 1997. Now thought to be a giant ice quake."),

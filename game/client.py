@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
 import gc
@@ -19,7 +19,7 @@ from .audio import Audio
 from .gfx import CCTV, SHADOW, Gfx
 from .screens import Screens
 from .ui import BONE, CENTER, DIM, GREEN, INK, LEFT, LINE, RED, RIGHT, UI, Label, Rect, load_fonts
-from .view import View
+from .view import INKS, View
 
 clamp, smooth = work.clamp, work.smooth
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,13 +31,14 @@ def cave(n): return CAVES[n - 1] if n <= len(CAVES) else ("No name on the chart"
 
 
 class Player:
-    def __init__(self, i, name): self.id, self.name = i, name; self.alive = True; self.x = self.y = self.h = self.p = 0.0; self.f = 0; self.hp = 100; self.hide = -1; self.flares = self.bandages = self.item = 0; self.buf = collections.deque(maxlen=12)
+    def __init__(self, i, name): self.id, self.name = i, name; self.alive = True; self.x = self.y = self.h = self.p = 0.0; self.f = 0; self.hp = 100; self.hide = -1; self.flares = self.bandages = self.item = self.lures = self.wedges = 0; self.buf = collections.deque(maxlen=12)
 
 
 class State:
     """The client's copy of the world."""
     def __init__(self): self.players = {}; self.me = None; self.phase = "menu"; self.demo = False; self.night = 1; self.money = 0; self.up = {}; self.need = (2, 1); self.result = None; self.wipe()
     def wipe(self):
+        self.lures = []; self.cur = [0.0, 0]; self.ping = []
         self.tape = {}; self.tuned = None        # how much of each signal is already recorded, and where the hydrophone was left
         self.env = dict(t=0, b=80, cap=100, br=[1] * 7, o2=100, fi=100, hu=100, w=[0] * 7, fl=True, got=[0, 0], need=[2, 1], st={}, busy={}, cb={}); self.door = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0]; self.pool = 0.0; self.mon = None; self.mbuf = collections.deque(maxlen=12); self.locker = {}; self.coverbang = 0.0; self.leaks = {}; self.flares = []; self.items = {}; self.spec = {}; self.contacts = {}; self.port = 0; self.arm_light = False; self.jaw = 0; self.glitch = 0.0; self.listening = False; self.arm_cmd = None; self.ht = 0.0; self.tunnel = 0.0; self.crew_step = None
     def on_crew_step(self, p): return lambda key, pos: self.crew_step and self.crew_step(p, pos)
@@ -46,7 +47,7 @@ class State:
 class Me:
     """The local player's body and controls."""
     def __init__(self): self.battery = 1.0; self.reset()
-    def reset(self): self.x = self.y = 0.0; self.h = 0.0; self.p = 0.0; self.eye = 1.62; self.crouch = False; self.runs = False; self.run = 0.0; self.stam = 1.0; self.torch = True; self.light = 0.0; self.beam = V(0, 1, 0); self.bob = 0.0; self.stride = 0.0; self.hands = False; self.item = 0; self.held = False; self.using = False; self.dead = False; self.hide = -1; self.breath = False; self.air = 1.0; self.gasp = 0.0; self.vx = self.vy = 0.0; self.placed = False; self.roll = 0.0; self.dip = 0.0; self.charge = 0.0; self.lh = self.lp = 0.0; self.battery = 1.0; self.pant = 0.0
+    def reset(self): self.x = self.y = 0.0; self.h = 0.0; self.p = 0.0; self.eye = 1.62; self.crouch = False; self.runs = False; self.run = 0.0; self.stam = 1.0; self.torch = True; self.light = 0.0; self.beam = V(0, 1, 0); self.bob = 0.0; self.stride = 0.0; self.hands = False; self.tracker = False; self.beep = 0.0; self.item = 0; self.held = False; self.using = False; self.dead = False; self.hide = -1; self.breath = False; self.air = 1.0; self.gasp = 0.0; self.vx = self.vy = 0.0; self.placed = False; self.roll = 0.0; self.dip = 0.0; self.charge = 0.0; self.lh = self.lp = 0.0; self.battery = 1.0; self.pant = 0.0
 
 
 class Game(ShowBase):
@@ -60,7 +61,7 @@ class Game(ShowBase):
         self.fonts = load_fonts(); self.ui = UI(self, self.fonts); self.load = Label(self.ui, "Starting", 0, -.03, .06, BONE, "text", CENTER, self.ui.top); self.hud = None; self.busy_text("Starting"); self.g = Gfx(self, self.cfg["quality"], self.busy_text); self.audio = Audio(self.busy_text); self.audio.fx, self.audio.mus = self.cfg["fx"], self.cfg["music"]; self.ui.sound = lambda n, v=1, p=1: self.audio.play(n, None, v, p)
         self.busy_text("Filling the ballast tanks"); self.st = State(); self.st.crew_step = self.crew_step; self.me = Me(); self.view = View(self.g, self.fonts); self.view.ten.on_step = self.ten_step; self.net = None; self.host = None; self.job = None; self.trauma = 0.0; self.hum = 0.0; self.t = 0.0; self.fade = 0.0; self.fade_to = 1.0; self.hurt = 0.0; self.fear = 0.0; self.flash = 0.0; self.kill_t = None; self.dead_t = None; self.why = ""; self.cam_i = 5; self.send_t = 0.0; self.chat = None; self.panel = None; self.target = None; self.seen_t = -99; self.tap_t = -99; self.steps = {}; self.menu_t = 0.0; self.paused = False; self.near = 99.0; self.update_note = None; self.air_t = 0.0; self.exp = 1.35
         self.make_hud(); self.warm_up(); self.screens = Screens(self); self.load.remove(); self.load = None
-        for k, f in dict(e=self.key_use, f=self.key_light, g=self.key_flare, h=self.key_heal, q=self.key_drop, c=self.key_crouch, t=self.key_chat, enter=self.key_enter, escape=self.key_esc, a=lambda: self.key_side("a"), d=lambda: self.key_side("d"), space=self.key_space).items(): self.accept(k, f)
+        for k, f in dict(e=self.key_use, f=self.key_light, g=self.key_flare, h=self.key_heal, r=self.key_lure, x=self.key_wedge, v=self.key_tracker, q=self.key_drop, c=self.key_crouch, t=self.key_chat, enter=self.key_enter, escape=self.key_esc, a=lambda: self.key_side("a"), d=lambda: self.key_side("d"), space=self.key_space).items(): self.accept(k, f)
         for i in range(1, 8): self.accept(str(i), self.key_num, [i])
         self.ui.on_down = self.click; self.accept("window-event", self.window_event); self.accept("f11", self.toggle_full); self.apply_settings(); self.screens.menu(); self.taskMgr.add(self.tick, "game")
         gc.collect(); gc.freeze(); gc.set_threshold(20000, 20, 50)        # what is loaded now stays: do not search through it again and again while playing
@@ -158,7 +159,7 @@ class Game(ShowBase):
         if self.panel: return self.panel_close()
         if self.job: return self.leave_job()
         if self.me.hide >= 0: return self.send(dict(k="hide", i=self.me.hide))
-        if self.target: self.view.hands.reach = 1.0; self.target[2]()
+        if self.target and self.target[2]: self.view.hands.reach = 1.0; self.target[2]()
 
     def key_light(self):
         if self.free() and not self.job:
@@ -170,6 +171,35 @@ class Game(ShowBase):
         if self.free() and not self.job and p:
             if p.flares: self.view.hands.throw = 1.0; self.send(dict(k="flare"))
             else: self.note("No flares left. The supply shelf is in the lab.")
+
+    def key_lure(self):
+        p = self.st.players.get(self.st.me)
+        if self.free() and not self.job and p and S.has("lure", self.st.night):
+            if p.lures: self.view.hands.throw = 1.0; self.send(dict(k="lure"))
+            else: self.note("No noise maker. They are on the supply shelf in the lab.")
+
+    def key_wedge(self):
+        p, me = self.st.players.get(self.st.me), self.me
+        if not self.free() or self.job or not p or not S.has("wedge", self.st.night): return
+        if not p.wedges: return self.note("No wedge. They are on the supply shelf in the lab.")
+        off = lambda d: abs((math.degrees(math.atan2(-(d[0] - me.x), d[1] - me.y)) - me.h + 180) % 360 - 180); c = [i for i, d in enumerate(S.DOORS) if math.hypot(d[0] - me.x, d[1] - me.y) < 1.9 and off(d) < 50]
+        if not c: return self.note("Look at a closed door.")
+        i = min(c, key=lambda i: off(S.DOORS[i]))
+        self.view.hands.reach = 1.0; self.send(dict(k="wedge", i=i))
+
+    def key_tracker(self):
+        me = self.me
+        if not self.free() or self.job or not S.has("tracker", self.st.night): return
+        if me.item and not me.tracker: return self.note("Your hands are full. Q to drop what you carry.")
+        me.tracker = not me.tracker; me.beep = .25; self.sfx("switch", None, .5, 1.5)
+
+    def current(self):
+        """How hard the current pulls right now, -1 to 1. Plus is to the right."""
+        t, d = self.st.cur; return d * min(1.0, t / 2, (12 - t) / 2) if t > 0 else 0.0
+
+    def armed(self): it = self.st.items.get(self.me.item); return it if it and it["k"] == "harpoon" else None
+    def shelf(self):
+        n = self.st.night; return [q for q in (("flare", "Flare", "It hates fire. Burns for 20 seconds. G to drop one."), ("medkit", "Bandage", "Heals you or the friend next to you. H to use it."), ("filter", "Air filter", "Fit it to the scrubber in the engine room."), ("lure", "Noise maker", "Rings for 13 seconds and lures the creature. R to throw it."), ("wedge", "Door wedge", "A closed door holds three times as long. X to place it.")) if q[0] not in S.FROM or S.has(q[0], n)]
 
     def key_heal(self):
         p = self.st.players.get(self.st.me)
@@ -193,12 +223,13 @@ class Game(ShowBase):
 
     def key_num(self, i):
         if self.free() and self.panel == "breakers": self.send(dict(k="breaker", r=i - 1))
-        elif self.free() and self.panel == "supplies" and i < 4: self.send(dict(k="shelf", w=("flare", "medkit", "filter")[i - 1]))
+        elif self.free() and self.panel == "supplies" and i <= len(self.shelf()): self.send(dict(k="shelf", w=self.shelf()[i - 1][0]))
 
     def click(self):
         if self.paused or self.chat or self.st.phase != "night": return
         if self.job: self.job.click()
         elif self.me.dead: self.key_side("d")
+        elif self.free() and self.me.hide < 0 and self.armed(): self.send(dict(k="fire"))
 
     def key_chat(self):
         if self.st.phase in ("night", "lobby", "result") and not self.chat and not self.paused and not self.ui.focus: self.open_chat()
@@ -230,7 +261,7 @@ class Game(ShowBase):
         elif self.st.phase in ("menu", "lobby", "result"): self.screens.back()
 
     # ------------------------------------------------------------------------------ jobs and panels
-    def start_job(self, j): self.end_job(); self.job = j; self.me.using = isinstance(j, (work.Sonar, work.Drill))
+    def start_job(self, j): self.end_job(); self.job = j; self.me.using = isinstance(j, (work.Sonar, work.Drill, work.Water, work.Scope)); self.me.tracker = False
     def end_job(self):
         if self.job: self.job.close(); self.job = None
         self.me.using = False
@@ -247,15 +278,15 @@ class Game(ShowBase):
         if math.hypot(self.me.x - st[0], self.me.y - st[1]) > 2.0 or self.me.hide >= 0: return self.panel_close()
         key = str((e.get("br"), e.get("st"), [round(w, 1) for w in e.get("w", [])]))
         if key == self.panel_key: return
-        self.panel_key = key; n = self.panel_np; [c.removeNode() for c in n.getChildren()]; ui = self.ui; Rect(ui, .30, -.36, 1.30, .36, (0, 0, 0, .88), n)
+        self.panel_key = key; n = self.panel_np; [c.removeNode() for c in n.getChildren()]; ui = self.ui; sh = self.shelf(); low = -.36 - (.15 * max(0, len(sh) - 3) if self.panel == "supplies" else 0); Rect(ui, .30, low, 1.30, .36, (0, 0, 0, .88), n)
         if self.panel == "breakers":
             Label(ui, "Breakers", .36, .27, .060, BONE, "bold", LEFT, n)
             for i in range(7): on = e["br"][i]; y = .175 - i * .068; Label(ui, f"{i + 1}", .36, y, .048, DIM, "text", LEFT, n); Label(ui, S.ROOM_NAMES[i], .42, y, .048, BONE, "text", LEFT, n); Label(ui, "On" if on else "Under water" if e["w"][i] > .45 else "Off", 1.24, y, .048, GREEN if on else RED, "text", RIGHT, n)
             Label(ui, "Press the number to switch a room. E to close.", .36, -.32, .044, DIM, "text", LEFT, n)
         else:
             Label(ui, "Supply shelf", .36, .27, .060, BONE, "bold", LEFT, n)
-            for i, (k, t, w) in enumerate((("flare", "Flare", "It hates fire. Burns for 20 seconds. G to drop one."), ("medkit", "Bandage", "Heals you or the friend next to you. H to use it."), ("filter", "Air filter", "Fit it to the scrubber in the engine room."))): y = .16 - i * .15; q = e["st"].get(k, 0); Label(ui, f"{i + 1}", .36, y, .050, DIM, "text", LEFT, n); Label(ui, t, .42, y, .050, BONE, "bold", LEFT, n); Label(ui, f"{q} left" if q else "None left", 1.24, y, .048, BONE if q else RED, "text", RIGHT, n); Label(ui, w, .42, y - .048, .036, DIM, "text", LEFT, n)
-            Label(ui, "Press the number to take one. E to close.", .36, -.32, .044, DIM, "text", LEFT, n)
+            for i, (k, t, w) in enumerate(sh): y = .16 - i * .15; q = e["st"].get(k, 0); Label(ui, f"{i + 1}", .36, y, .050, DIM, "text", LEFT, n); Label(ui, t, .42, y, .050, BONE, "bold", LEFT, n); Label(ui, f"{q} left" if q else "None left", 1.24, y, .048, BONE if q else RED, "text", RIGHT, n); Label(ui, w, .42, y - .048, .036, DIM, "text", LEFT, n)
+            Label(ui, "Press the number to take one. E to close.", .36, low + .04, .044, DIM, "text", LEFT, n)
 
     # ------------------------------------------------------------------------------ what can I use here?
     def scan(self):
@@ -268,19 +299,22 @@ class Game(ShowBase):
             a = math.acos(clamp((v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / max(L, .01), -1, 1))
             if a < (.42 if L > 1 else .75): s = a + L * .05 - pull; best = (s, label, fn) if best is None or s < best[0] else best
         for i, q in enumerate(S.DOORS):
-            if room in q[3:5]: add(q[0], q[1], 1.15, "Close the door" if st.door[i] > .5 else "Open the door", lambda i=i: self.send(dict(k="door", i=i)), 1.9)
+            wp = st.players.get(st.me); wp = wp and wp.wedges
+            if room in q[3:5]: add(q[0], q[1], 1.15, "Close the door" if st.door[i] > .5 else "Pull out the wedge" if str(i) in e.get("wd", {}) else "Open the door" + (". X to wedge it" if wp else ""), lambda i=i: self.send(dict(k="door", i=i)), 1.9)
         for i in st.leaks: x, y, z, r = S.LEAKS[i]; add(x * .95, y, z, "Patch the leak", lambda i=i: self.start_job(work.Leak(self, i)), 2.2, r, .12)
         used = {p.hide for p in st.players.values()}
         for i, (x, y, _, q, k) in enumerate(S.HIDES):
             if i not in used and math.hypot(q[0] - me.x, q[1] - me.y) < 1.6: add(x, y, 1.1 if k == "locker" else .4, "Hide in the locker" if k == "locker" else "Hide under the bunk", lambda i=i: self.send(dict(k="hide", i=i)), 2.0, S.room_at(*q))
         for i, t in st.items.items():
             if t["h"] == -1:
-                n = S.SPECIMENS[t["s"]][0] if t["k"] == "jar" else {"core": "rock core", "tape": "tape", "filter": "air filter"}[t["k"]]; add(t["x"], t["y"], .95 if t["k"] == "jar" and t["y"] > 15 else .75 if t["k"] == "tape" else .15, f"Take the {n.lower()}" if not me.item else "Your hands are full. Q to drop what you carry", lambda i=i: self.send(dict(k="pick", i=i)), 2.0, None, .10)
+                n = S.SPECIMENS[t["s"]][0] if t["k"] == "jar" else S.WATER[t["s"]][0] if t["k"] == "vial" else {"core": "rock core", "tape": "tape", "filter": "air filter", "harpoon": "harpoon gun" if t["s"] else "empty harpoon gun"}[t["k"]]; zz = self.view.shelf_z(t); add(*((-2.80, 12.92) if t["k"] == "vial" and zz > .5 else (t["x"], t["y"])), zz + .10, f"Take the {n.lower()}" if not me.item else "Your hands are full. Q to drop what you carry", lambda i=i: self.send(dict(k="pick", i=i)), 2.0, None, .30 if t["k"] == "vial" else .10)
         ok = [e["got"][i] >= e["need"][i] for i in (0, 1)]; use = lambda s: lambda: self.send(dict(k="use", s=s))
-        L = dict(pool="Close the moon pool" if st.pool > .5 else "Open the moon pool", freezer="Put it in the freezer" if it and it["k"] in ("jar", "core") else "Freezer. Specimens and rock cores go here", archive="File the tape" if it and it["k"] == "tape" else "Tape archive. Recordings go here", board="Flood lights off" if e.get("fl") else "Flood lights on",
-                 shock="Electrify the hull" if not e.get("sh") else f"Charging, {e['sh']} seconds", ascend="Blow the ballast tanks and go up" if all(ok) else "Ballast lever. Bring the samples first", generator="Stop the generator" if e.get("g") else f"Start the generator{'' if e.get('ht', 0) < 60 else '. It is too hot'}", breakers="Open the breaker panel", scrubber="Fit the new filter" if it and it["k"] == "filter" else f"Air scrubber {'off' if e.get('sc') else 'on'}. Filter {e.get('fi', 0)}%", pump="Stop the bilge pump" if e.get("pu") else "Start the bilge pump", supplies="Look at the supply shelf", arm="Use the claw arm", drill="Use the core drill", sonar="Listen on the hydrophone")
+        L = dict(pool="Close the moon pool" if st.pool > .5 else "Open the moon pool", freezer=("Put it in the freezer" + (". Not studied yet" if S.has("scope", st.night) and not it.get("st") else "")) if it and it["k"] in ("jar", "core", "vial") else "Freezer. Specimens and rock cores go here", archive="File the tape" if it and it["k"] == "tape" else "Tape archive. Recordings go here", board="Flood lights off" if e.get("fl") else "Flood lights on",
+                 shock="Electrify the hull" if not e.get("sh") else f"Charging, {e['sh']} seconds", ascend="Blow the ballast tanks and go up" if all(ok) else "Ballast lever. Bring the samples first", generator="Stop the generator" if e.get("g") else f"Start the generator{'' if e.get('ht', 0) < 60 else '. It is too hot'}", breakers="Open the breaker panel", scrubber="Fit the new filter" if it and it["k"] == "filter" else f"Air scrubber {'off' if e.get('sc') else 'on'}. Filter {e.get('fi', 0)}%", pump="Stop the bilge pump" if e.get("pu") else "Start the bilge pump", supplies="Look at the supply shelf", arm="Use the claw arm", drill="Use the core drill", sonar="Listen on the hydrophone", sampler="Take a water sample" if not e.get("wc") else f"Rinsing the bottles, {e['wc']} seconds", scope="Study it under the microscope" if it and it["k"] in ("jar", "core", "vial") and not it.get("st") else "Microscope. Bring a specimen")
         for k, (x, y, z, r, _) in S.STATIONS.items():
-            if k in ("arm", "drill", "sonar"): f = lambda k=k: self.send(dict(k="enter", s=k))
+            if k in S.FROM and not S.has(k, st.night): add(x, y, z, f"{S.STATIONS[k][4]}. It works from night {S.FROM[k]}", None, 1.65, r); continue
+            if k == "sampler" and e.get("wc"): f = None
+            elif k in S.CONSOLES: f = lambda k=k: self.send(dict(k="enter", s=k))
             elif k in ("breakers", "supplies"): f = lambda k=k: self.panel_open(k)
             elif k.startswith("charger"):
                 if me.battery > .95: continue
@@ -344,19 +378,19 @@ class Game(ShowBase):
         if abs(t - s.ht) > .4: s.ht = t
         else: s.ht += (t - s.ht) * .08
         s.door = [float(m["d"] >> i & 1) for i in range(9)]; s.pool_to = m["po"]; s.mbuf.append((t, m["m"]))
-        for i, x, y, h, p, f, hp, hide, fl, bd, it in m["p"]:
+        for i, x, y, h, p, f, hp, hide, fl, bd, it, ex in m["p"]:
             q = s.players.get(i)
             if not q: continue
-            q.f, q.hp, q.hide, q.flares, q.bandages, q.item = f, hp, hide, fl, bd, it; q.buf.append((t, x, y, h, p))
+            q.f, q.hp, q.hide, q.flares, q.bandages, q.item, q.lures, q.wedges = f, hp, hide, fl, bd, it, ex & 1, ex >> 1; q.buf.append((t, x, y, h, p))
             if i == s.me:
-                me = self.me; me.item = it; me.held = bool(f & 8)
+                me = self.me; me.item = it; me.held = bool(f & 8); me.tracker = me.tracker and not it and not me.held
                 if not me.placed and f & 16: me.placed = True; me.x, me.y = x, y; me.h = 180.0 if y > 0 else 0.0
                 me.hide = hide
 
     def ev_result(self, m): s = self.st; s.result = m["r"]; s.phase = "result"; self.end_job(); self.close_chat(); self.panel_close(); self.paused = False; self.lock(False); self.hud.hide(); self.audio.stop_all(); self.audio.only(); self.audio.song("win" if m["r"]["won"] else "lose", .9, 2, False); self.screens.result(); self.kill_t = self.dead_t = None
 
     def ev_enter(self, m):
-        if m["p"] == self.st.me: self.start_job({"arm": work.Arm, "drill": work.Drill, "sonar": work.Sonar}[m["s"]](self)); self.sfx("switch", None, .6)
+        if m["p"] == self.st.me: self.start_job({"arm": work.Arm, "drill": work.Drill, "sonar": work.Sonar, "sampler": work.Water, "scope": work.Scope}[m["s"]](self)); self.sfx("switch", None, .6)
     def ev_exit_st(self, m): m["p"] == self.st.me and self.end_job()
     def ev_spec(self, m): self.fill(m)
     def ev_contacts(self, m): old = self.st.contacts; self.fill(m); [c.update(b=old[i]["b"]) for i, c in self.st.contacts.items() if i in old]
@@ -393,6 +427,22 @@ class Game(ShowBase):
     def ev_heal(self, m): self.sfx("pickup", self.head(m["p"]), .8, .8); m["by"] == self.st.me and setattr(self.view.hands, "heal", 1.0)
     def ev_door(self, m): d = S.DOORS[m["i"]]; self.sfx("door_open" if m["o"] else "door_close", (d[0], d[1], 1.2), .9, 1, 12)
     def ev_flare(self, m): n = self.g.part("flare"); n.setPos(m["x"], m["y"], .03); self.st.flares.append(dict(x=m["x"], y=m["y"], t=20.0, n=n)); self.sfx("flare_start", (m["x"], m["y"], .2), .9)
+    def ev_lure(self, m): p = self.head(m["p"]) or (m["x"], m["y"], 1.4); self.st.lures.append(dict(x=m["x"], y=m["y"], t=13.0, a=0.0, fx=p[0], fy=p[1])); self.sfx("pickup", p, .7, 1.4)
+    def ev_luredead(self, m): self.st.lures = [f for f in self.st.lures if math.hypot(f["x"] - m["x"], f["y"] - m["y"]) > .1]; self.sfx("bash", (m["x"], m["y"], .2), .8, 1.5, 16); self.sfx("jar", (m["x"], m["y"], .2), .9, .7, 14); self.view.sparks(m["x"], m["y"], .2, 8)
+    def ev_wedge(self, m): d = S.DOORS[m["i"]]; self.sfx("wrench" if m["o"] else "pickup", (d[0], d[1], .1), .8, .8, 9)
+    def ev_shot(self, m):
+        p = self.head(m["p"]) or self.eye; mine = m["p"] == self.st.me; self.sfx("door_break", None if mine else p, .8, 1.7, 26); self.sfx("swipe", None if mine else p, .9, 1.5, 20)
+        if mine: self.shake(.5); self.view.hands.throw = .6; self.note("A hit. It is running." if m["hit"] else "Missed.")
+        if m["hit"] and self.st.mon: q = self.mpos(); self.sfx("flesh", q, 1, .8, 20); self.g.emit(24, q, (0, 0, .6), .10, 1.4, (.02, .02, .025, .9), .020, 1.2, 0, 6.0)
+    def ev_current(self, m): self.st.cur = [float(m["t"]), m["d"]]; self.sfx("groan", None, .8, .8); self.note(f"The current pulls to the {'right' if m['d'] > 0 else 'left'}.")
+    def ev_gas(self, m): q = S.ROOMS[m["r"]]; self.sfx("hiss", ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, 1), 1, .6, 24); self.note(f"Gas in the {S.ROOM_NAMES[m['r']].lower()}. No flares in there.")
+    def ev_cough(self, m): m["p"] == self.st.me and self.note("You are breathing gas. Get out.")
+    def ev_blast(self, m):
+        q = S.ROOMS[m["r"]]; c = ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, 1.2); d = math.hypot(c[0] - self.me.x, c[1] - self.me.y); self.sfx("ram", c, 1, 1.3, 45); self.sfx("burst", c, 1, .7, 40); self.shake(1 if d < 5 else .5); self.view.flick = [1.0] * 7; self.note(f"The gas in the {S.ROOM_NAMES[m['r']].lower()} exploded.")
+        if d < 5: self.flash = .5 if self.cfg["flash"] else .1
+        for _ in range(26): self.g.emit(3, (random.uniform(q[0] + .3, q[2] - .3), random.uniform(q[1] + .3, q[3] - .3), random.uniform(.2, 2)), (0, 0, 1.0), .3, 1.2, (7, 2.4, .7, 1), .05, .7, 1, -1.0)
+    def ev_studied(self, m): self.sfx("patch_ok", None if m["p"] == self.st.me else self.head(m["p"]), .8); m["p"] == self.st.me and self.note("Studied. This one counts as two. Put it in the freezer.")
+    def ev_sabotage(self, m): p = (m["x"], m["y"], 1.2); self.sfx("bash", p, 1, .9, 30); self.sfx("spark", p, 1, 1, 24); self.view.sparks(*p); self.note("Something broke in the engine room.")
     def ev_tap(self, m): c = S.CAMS[m["c"]]; self.sfx("knock", c[:3], .9, 1.5, 14)
     def ev_egg(self, m): self.sfx("tenant_call", (0, 24, 0), 1, .8, 30); self.st.glitch = 1.2
 
@@ -415,7 +465,7 @@ class Game(ShowBase):
         p = self.pl(m["p"])
         if not p: return
         p.alive = False
-        if m["p"] == self.st.me: self.end_job(); self.panel_close(); self.close_chat(); self.me.dead = True; self.me.held = False; self.dead_t = self.t; self.why = m["why"]; self.cam_i = min(range(7), key=lambda i: (S.CAMS[i][0] - m["x"]) ** 2 + (S.CAMS[i][1] - m["y"]) ** 2); self.sfx("bodyfall", None, .8)
+        if m["p"] == self.st.me: self.end_job(); self.panel_close(); self.close_chat(); self.me.dead = True; self.me.held = False; self.dead_t = self.t; self.why = m["why"]; self.why in ("gas", "fire") and self.note("You breathed the gas for too long." if self.why == "gas" else "You were in the room when the gas exploded."); self.cam_i = min(range(7), key=lambda i: (S.CAMS[i][0] - m["x"]) ** 2 + (S.CAMS[i][1] - m["y"]) ** 2); self.sfx("bodyfall", None, .8)
         else: self.sfx("bodyfall", (m["x"], m["y"], .2), .9); self.note(f"{p.name} is dead.")
 
     # -- the creature
@@ -516,7 +566,9 @@ class Game(ShowBase):
     def night(self, dt, post):
         s, me, e = self.st, self.me, self.st.env; self.night_t += dt; self.interpolate(dt); p = s.players.get(s.me); hp = p.hp if p else 100; self.fade = min(1, self.fade + dt * .7); mon = s.mon; vis = mon and mon[4] != M.HIDDEN; self.near = math.hypot(mon[0] - me.x, mon[1] - me.y) if vis else 99.0; room = min(6, S.room_at(me.x, me.y)); self.hurt = max(0, self.hurt - dt * .45); self.trauma = max(0, self.trauma - dt * 1.3); depth = getattr(self.view, "fl", [0] * 7)[room]
         for q in s.players.values(): q.alive = bool(q.f & 16) if q.buf else q.alive
-        dx, dy = self.look(); free = self.free() and me.hide < 0 and not self.job
+        dx, dy = self.look(); free = self.free() and me.hide < 0 and not self.job; s.cur[0] = max(0.0, s.cur[0] - dt); gas = room in e.get("gas", []) and not me.dead; self.g.haze = smooth(self.g.haze, .13 if gas else .019, 2, dt)
+        for f in s.lures: f["t"] -= dt; f["a"] = min(1.0, f["a"] + dt / .55)
+        s.lures = [f for f in s.lures if f["t"] > 0]; self.track(dt, mon if vis else None)
         # ---- moving
         fx = fy = 0.0
         if free: fx = self.held_key("d") - self.held_key("a"); fy = self.held_key("w") - self.held_key("s")
@@ -563,6 +615,22 @@ class Game(ShowBase):
         post.update(fear=self.fear, hurt=clamp(max(self.hurt, (45 - hp) / 60 if hp < 45 and not me.dead else 0)), air=clamp((24 - e.get("o2", 100)) / 24) if not me.dead else 0, glitch=max(post.get("glitch", 0), s.tunnel * .5)); post["fade"] = min(post.get("fade", 1), self.fade)
         lit = self.view.level[room]; self.exp = smooth(self.exp, 1.30 if lit > .5 else 1.75, .8, dt); post.setdefault("exposure", self.exp); self.sounds(dt, room, mon, vis, sees, depth); self.hud_update(dt, p, hp, room)
 
+    def track(self, dt, mon):
+        """The motion tracker: every beep shows what has moved nearby."""
+        me, s = self.me, self.st
+        for q in s.ping: q[3] -= dt / 1.5
+        s.ping = [q for q in s.ping if q[3] > 0]
+        if not me.tracker or me.dead or me.hide >= 0: return
+        me.beep -= dt
+        if me.beep > 0: return
+        me.beep = 1.3; h = math.radians(me.h); see = []
+        if mon and mon[4] not in (M.PORTHOLE,) and (mon[6] > .15 or mon[4] in (M.CLIMB, M.DROP, M.SWIPE, M.CHASE, M.BASH, M.SEARCH)): see.append((mon[0], mon[1], 1))
+        see += [(p.x, p.y, 0) for p in s.players.values() if p.id != s.me and p.alive and p.hide < 0 and len(p.buf) > 1 and math.hypot(p.buf[-1][1] - p.buf[0][1], p.buf[-1][2] - p.buf[0][2]) > .06]; close = 99
+        for x, y, k in see:
+            dx, dy = x - me.x, y - me.y; d = math.hypot(dx, dy)
+            if d < 14: s.ping.append([(dx * math.cos(h) + dy * math.sin(h)) / 14, (-dx * math.sin(h) + dy * math.cos(h)) / 14, k, 1.0]); close = min(close, d) if k else close
+        self.sfx("contact" if close < 99 else "click", None, .55 if close < 99 else .25, 1.9 - close * .05 if close < 99 else 1.8); self.send(dict(k="beep"))
+
     def camera_night(self, dt, post, mon, vis):
         s, me = self.st, self.me; t = self.t; me.eye = smooth(me.eye, 1.02 if me.crouch else 1.62, 9, dt); me.roll = smooth(me.roll, 0, 4, dt); fov = self.fov + 5 * me.run; amp = self.trauma ** 2 * (1 if self.cfg["shake"] else .25); sh = [amp * math.sin(t * f + o) for f, o in ((37, 0), (43, 2), (31, 4))]; self.g.nv = 0.0; q = None
         if me.dead and self.spectating():
@@ -575,8 +643,8 @@ class Game(ShowBase):
             else: k = rig.ease(d / .9); q = (me.x, me.y, 1.62 - 1.42 * k, me.h, me.p * (1 - k) + 8 * k, 68 * k); post["fade"] = 1 - rig.ease((d - 1.6) / 1.5)
         elif isinstance(self.job, work.Arm):
             v = self.view.arm_v; q = (v[0] + .85, v[1] - 1.75 + sh[0] * .2, max(v[2] + .55, -1.55), 0, 0, sh[1] * 5); dx, dy, dz = v[0] - q[0], v[1] - q[1], v[2] - .30 - q[2]; h = math.degrees(math.atan2(-dx, dy)); p = math.degrees(math.atan2(dz, math.hypot(dx, dy))); q = (q[0], q[1], q[2], h, p, q[5]); post.update(cctv=.6, exposure=1.7, noise=.08, vol=.5, glitch=s.glitch * .7, under=1, room=7, all=True); fov = 62
-        elif isinstance(self.job, (work.Sonar, work.Drill)):
-            tx = (-1.80, 3.74, 1.30, 90, -10) if isinstance(self.job, work.Sonar) else (1.85, 9.55, 1.55, -34 + 95, -30); k = rig.ease(self.job.t / .5); me.h += ((tx[3] - me.h + 180) % 360 - 180) * min(1, dt * 7); me.p = smooth(me.p, tx[4], 7, dt); q = (rig.lerp(me.x, tx[0], k), rig.lerp(me.y, tx[1], k), rig.lerp(me.eye, tx[2], k), me.h + sh[0] * 2, me.p + sh[1] * 2, sh[2] * 2); fov = 64 if isinstance(self.job, work.Sonar) else self.fov
+        elif isinstance(self.job, (work.Sonar, work.Drill, work.Water, work.Scope)):
+            tx = {work.Sonar: (-1.80, 3.74, 1.30, 90, -10), work.Water: (-2.05, 12.62, 1.50, 90, -24), work.Scope: (2.25, -6.95, 1.50, -90, -34)}.get(type(self.job), (1.85, 9.55, 1.55, -34 + 95, -30)); k = rig.ease(self.job.t / .5); me.h += ((tx[3] - me.h + 180) % 360 - 180) * min(1, dt * 7); me.p = smooth(me.p, tx[4], 7, dt); q = (rig.lerp(me.x, tx[0], k), rig.lerp(me.y, tx[1], k), rig.lerp(me.eye, tx[2], k), me.h + sh[0] * 2, me.p + sh[1] * 2, sh[2] * 2); fov = 64 if isinstance(self.job, work.Sonar) else self.fov
         elif me.hide >= 0:
             x, y, f, _, k = S.HIDES[me.hide]; a = math.radians(f); o = .34
             if k == "locker":                                         # the eyes are in front of the neck, so turning your head moves them along the slats
@@ -584,6 +652,7 @@ class Game(ShowBase):
             else: q = (x - math.sin(a) * o, y + math.cos(a) * o, .30, f + me.lh, me.lp, .4 * math.sin(t * 1.4))
             post["room"] = S.room_at(*S.HIDES[me.hide][3]); fov = 66
         if q is None: b = me.bob; k = min(1, math.hypot(me.vx, me.vy) / 2) * (1 + .5 * me.run); r = math.radians(me.h); side = math.sin(b * .5) * .022 * k; st = (me.vx * math.cos(r) + me.vy * math.sin(r)); q = (me.x + math.cos(r) * side, me.y + math.sin(r) * side, me.eye - abs(math.sin(b * .5)) * .045 * k + .022 * k - .05 * me.dip * me.run + .004 * math.sin(t * 1.6), me.h + sh[0] * 3, me.p + sh[1] * 3 + .35 * math.sin(b) * k + .15 * math.sin(t * 1.3), me.roll + st * .45 + sh[2] * 4 + .35 * math.sin(b * .5) * k)
+        if abs(self.current()) > .01 and not me.dead: q = q[:5] + (q[5] + 2.2 * self.current() + .5 * abs(self.current()) * math.sin(t * 2.3),)
         self.cam.setPosHpr(self.render, *q); self.eye = q[:3]; self.camLens.setFov(2 * math.degrees(math.atan(math.tan(math.radians(fov / 2)) * min(1.0, 1.0)))) if abs(self.camLens.getHfov() - fov) > .02 else None; self.view.inside(-1 if me.dead else me.hide)
 
     def sounds(self, dt, room, mon, vis, sees, depth):
@@ -603,7 +672,11 @@ class Game(ShowBase):
         for i, k in s.leaks.items(): L(f"k{i}", "leak_loop", S.LEAKS[i][:3], .5 + .5 * k, 1, 8)
         w = sum(e.get("w", [0])); w > .15 and L("fl", "flood_loop", (me.x, me.y - 1, 0), min(.6, w * .5), 1, 6)
         for i, f in enumerate(s.flares): L(f"f{i}", "flare_loop", (f["x"], f["y"], .2), .8, 1, 7)
-        b = e.get("busy", {}); "drill" in b and b["drill"] != s.me and L("drill", "drill_loop", (0, 11.4, .5), .8, 1, 16); "sonar" in b and b["sonar"] != s.me and L("tape", "tape_loop", (-2.6, 4.4, .9), .5, 1, 5); "arm" in b and b["arm"] != s.me and L("servo2", "servo_loop", (0, 17.4, 1.5), .4, 1, 7)
+        for i, f in enumerate(s.lures): L(f"r{i}", "bell_loop", (f["x"], f["y"], .2), .85 if f["a"] >= 1 else 0, 1.55, 24)
+        if abs(self.current()) > .02: L("cur", "under_loop", None, .55 * abs(self.current())); L("cur2", "flood_loop", (4, me.y, 1), .5 * abs(self.current()), .7, 12)
+        for r in e.get("gas", []): q = S.ROOMS[r]; L(f"g{r}", "leak_loop", ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .3), .45, .55, 9)
+        if rm in e.get("gas", []) and not me.dead: L("gasp", "pant_loop", None, .45, .85)
+        b = e.get("busy", {}); "sampler" in b and b["sampler"] != s.me and L("wat2", "bubble_loop", (-2.9, 12.6, 1), .6, 1.1, 6); "drill" in b and b["drill"] != s.me and L("drill", "drill_loop", (0, 11.4, .5), .8, 1, 16); "sonar" in b and b["sonar"] != s.me and L("tape", "tape_loop", (-2.6, 4.4, .9), .5, 1, 5); "arm" in b and b["arm"] != s.me and L("servo2", "servo_loop", (0, 17.4, 1.5), .4, 1, 7)
         if e.get("asc") is not None: L("bell", "bell_loop", (0, 0, 2), .45, 1, 20); L("bal", "ballast_loop", None, .4)
         if e.get("hu", 100) < 25 or e.get("o2", 100) < 15: L("alarm", "alarm_loop", (1.3, 4.3, 2), .55, 1, 20)
         if vis: L("breath", "breath_loop", (mon[0], mon[1], 1.9 if mon[2] > -.5 else .3), .95 if mon[4] not in (M.PORTHOLE,) else .35, 1.0 + .25 * (mon[4] == M.CHASE), 6.5)
@@ -621,7 +694,7 @@ class Game(ShowBase):
         """What to do next, in one line."""
         e, me = self.st.env, self.me; it = self.st.items.get(me.item); got, need = e["got"], e["need"]
         if e.get("asc") is not None: return f"Going up. Stay alive for {math.ceil(e['asc'])} more seconds"
-        if it: return dict(jar="Take the specimen to the freezer in the lab", core="Take the core to the freezer in the lab", tape="Take the tape to the archive in the lab", filter="Fit the filter to the scrubber in the engine room")[it["k"]]
+        if it and it["k"] != "harpoon": return dict(vial="Take the bottle to the freezer in the lab", jar="Take the specimen to the freezer in the lab", core="Take the core to the freezer in the lab", tape="Take the tape to the archive in the lab", filter="Fit the filter to the scrubber in the engine room")[it["k"]]
         a = max(0, need[0] - got[0]); b = max(0, need[1] - got[1])
         if a and b: return f"Collect {a} more specimen{'s' * (a > 1)} in the sampling bay and {b} recording{'s' * (b > 1)} in the listening room"
         if a: return f"Collect {a} more specimen{'s' * (a > 1)} with the claw arm or the drill in the sampling bay"
@@ -636,7 +709,7 @@ class Game(ShowBase):
             b = self.view.crew.get(p.id)
             if p.id == st.me or b is None: continue
             t = self.tags.get(p.id)
-            if t is None: t = self.tags[p.id] = [Label(self.ui, p.name, 0, 0, .054, BONE, "bold", CENTER, self.hud, strip=True), 0.0]
+            if t is None: t = self.tags[p.id] = [Label(self.ui, p.name, 0, 0, .054, INKS[p.id % 6], "bold", CENTER, self.hud, strip=True), 0.0]
             q = b.world("head", V(0, 0, .27)); d = (q - cam).length(); at = Point2(); see = on and p.alive and p.hide < 0 and d < far and self.camLens.project(self.cam.getRelativePoint(self.render, Point3(q)), at) and S.sees(cam.x, cam.y, p.x, p.y, self.view.door)
             t[1] = smooth(t[1], 1.0 if see else 0.0, 14, dt); t[0].alpha(t[1] if d < far - 3 else t[1] * clamp((far - d) / 3))
             if see:
@@ -655,11 +728,12 @@ class Game(ShowBase):
         if pc < 25: w.append("Ship battery is empty" if pc <= 0 else f"Ship battery {pc:.0f}%")
         if e.get("o2", 100) < 45: w.append(f"Air {e['o2']:.0f}%")
         if e.get("hu", 100) < 55: w.append(f"Hull {e['hu']:.0f}%")
+        e.get("gas") and w.append("Gas: " + ", ".join(S.ROOM_NAMES[i].lower() for i in e["gas"]))
         off = [S.ROOM_NAMES[i].lower() for i, v in enumerate(e.get("br", [])) if not v]; off and w.append("No power: " + ", ".join(off)); wet = [S.ROOM_NAMES[l[3]].lower() for i, l in enumerate(S.LEAKS) if i in s.leaks]; wet and w.append("Leak: " + ", ".join(dict.fromkeys(wet))); self.warn.set("\n".join(w))
         busy = self.job or self.panel or me.held or me.hide >= 0 or not live; self.target = None
         if self.free() and not busy: self.scan()
         pr = ""
-        if self.target: pr = ("E   " if not self.target[1].startswith("Your hands") else "") + self.target[1]
+        if self.target: pr = ("E   " if self.target[2] and not self.target[1].startswith("Your hands") else "") + self.target[1]
         elif me.charge > 0: pr = f"Charging {me.battery * 100:.0f}%"
         elif live and me.hide >= 0: pr = "You have to breathe" if me.gasp > 0 else "Holding your breath" if me.breath else "Hold Space to hold your breath. E to get out"
         self.prompt.set(pr); self.prompt.np.setZ(-.80 if me.hide >= 0 else -.22); (self.dot.np.show if live and not busy else self.dot.np.hide)()
@@ -667,6 +741,9 @@ class Game(ShowBase):
         if p and live:
             if p.flares: q.append(f"{p.flares} flare{'s' * (p.flares > 1)}")
             if p.bandages: q.append("1 bandage")
+            if p.lures: q.append("1 noise maker")
+            if p.wedges: q.append(f"{p.wedges} wedge{'s' * (p.wedges > 1)}")
+            if self.armed(): q = [("Click to shoot" if self.armed()["s"] else "Empty harpoon gun") + (". " + ", ".join(q) if q else "")]
         self.carry.set(", ".join(q)); self.torchl.set(f"Flashlight {me.battery * 100:.0f}%" if live and me.battery < .5 else "", RED if me.battery < .15 else DIM); v = me.air if me.hide >= 0 else me.stam
         if live and v < .985: self.stamb.np.show(); self.stamb.box(-.16 * v, -.265, .16 * v, -.261)
         else: self.stamb.np.hide()

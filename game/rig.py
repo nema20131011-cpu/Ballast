@@ -1,4 +1,4 @@
-# Ballast 1.1.0
+# Ballast 1.2.0
 """Movement of the two bodies. Nothing here is a recorded animation: feet and hands take hold of the floor, walls or ceiling,
 two-bone inverse kinematics bends the limbs, and every value passes through a smoothing filter, so no pose ever snaps."""
 import math

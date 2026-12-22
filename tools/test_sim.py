@@ -1,12 +1,14 @@
-"""Plays whole nights with robot crews, without graphics. py -3 tools/test_sim.py [seeds] [nights] [players]"""
-import sys, os, math, random, collections, time
+"""Plays whole nights with robot crews, without graphics. py -3 tools/test_sim.py [seeds] [nights 1,2,3] [players 1,3] [gear: 1 = use what the nights unlock] [workers]"""
+import sys, os, json, math, random, collections, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from concurrent.futures import ProcessPoolExecutor
 from game import shared as S
 from game.sim import World
 from game.monster import bearing
 
+HAS = getattr(S, "has", lambda k, n: False)                  # older versions have no unlocks
 class Bot:
+    gear = True
     def __init__(s, w, pid, skill): s.w, s.id, s.skill = w, pid, skill; s.job = None; s.t = 0; s.path = []; s.goal = None; s.replan = 0; s.stam = 1; s.wait = 0; s.r = random.Random(pid * 77 + int(skill * 100)); s.stuck = 0; s.hid = 0
     def do(self, k, **a): self.w.handle(self.id, dict(k=k, **a))
     def step(s, dt):
@@ -24,10 +26,18 @@ class Bot:
             return
         if danger:
             if p.station: s.do("exit")
-            if d < 4 and p.flares and s.r.random() < dt * 3 * s.skill: s.do("s", x=p.x, y=p.y, h=bearing(m.x - p.x, m.y - p.y), p=0, f=2); s.do("flare")
+            if d < 4 and p.flares and s.r.random() < dt * 3 * s.skill: s.do("s", x=p.x, y=p.y, h=bearing(m.x - p.x, m.y - p.y), p=0, f=2); S.room_at(p.x, p.y) in getattr(w, "gas", {}) or s.do("flare")
+            if s.gear and d > 3 and getattr(p, "lures", 0) and s.r.random() < dt * 2 * s.skill: s.do("s", x=p.x, y=p.y, h=bearing(p.x - m.x, p.y - m.y) + 60, p=0, f=2); s.do("lure")
             if s.job is None or s.job[0] != "flee":
                 c = [(math.hypot(q[3][0] - p.x, q[3][1] - p.y) - 1.2 * math.hypot(q[3][0] - m.x, q[3][1] - m.y), i) for i, q in enumerate(S.HIDES)]; s.job = ("flee", min(c)[1]); s.path = []
+        gas = getattr(w, "gas", {}); r = S.room_at(p.x, p.y)
+        if gas and not danger:                                    # nobody works in gas: out into the corridor, and wait for the air to clear
+            if r in gas:
+                if p.station: s.do("exit")
+                s.job = None; q = S.ROOMS[6]; s.go(p, (0, min(q[3] - 1.6, max(q[1] + 1.6, p.y))), 2.1, dt, fl); return
+            if s.job and s.job[0] == "st" and S.STATIONS[s.job[1]][3] in gas: s.job = None; s.wait = 0
         if s.job is None: s.pick(p)
+        if s.job and s.job[0] == "st" and S.STATIONS[s.job[1]][3] in gas: s.job = None
         if s.job is None: return
         k = s.job[0]; run = k == "flee"
         if k == "flee":
@@ -52,7 +62,7 @@ class Bot:
             if not it or it["h"] != -1: s.job = None
             elif s.go(p, (it["x"], it["y"]), 2.1, dt, fl): s.do("pick", i=s.job[1]); s.job = None
     def start(s, p, st, secs):
-        if st in ("arm", "drill", "sonar"):
+        if st in ("arm", "drill", "sonar", "sampler", "scope"):
             s.do("enter", s=st)
             if p.station != st: s.job = None; return
         s.wait = secs / s.skill
@@ -73,7 +83,9 @@ class Bot:
         w = s.w; it = w.items.get(p.item) if p.item else None; use = lambda st: (lambda p: s.do("use", s=st))
         taken = [b.job for b in s.crew if b is not s and b.job]
         free = lambda j: all(t[:2] != j[:2] for t in taken)
-        if it: s.job = ("st", {"jar": "freezer", "core": "freezer", "tape": "archive", "filter": "scrubber"}[it["k"]], None, .4); s.job = ("st", s.job[1], use(s.job[1]), .4); return
+        if it and it["k"] == "harpoon": s.do("drop"); return
+        if it and s.gear and HAS("scope", w.night) and it["k"] in ("jar", "core", "vial") and not it.get("st") and w.got[0] + 1 < w.need[0] and free(("st", "scope")) and S.LAB not in w.gas and w.powered(S.LAB): s.job = ("st", "scope", lambda p: (s.do("study"), s.do("exit")), 16); return
+        if it: s.job = ("st", {"vial": "freezer", "jar": "freezer", "core": "freezer", "tape": "archive", "filter": "scrubber"}[it["k"]], None, .4); s.job = ("st", s.job[1], use(s.job[1]), .4); return
         c = []
         if w.o2 < 60 and w.filter <= 0 or w.filter < 8: c.append(("st", "supplies", lambda p: s.do("shelf", w="filter"), .6))
         if not w.gen and w.batt < w.cap * .45 and w.heat < 40: c.append(("st", "generator", use("generator"), 1))
@@ -83,8 +95,10 @@ class Bot:
         if max(w.flood) > .2 and not w.pump: c.append(("st", "pump", use("pump"), .6))
         if w.pump and max(w.flood) < .02: c.append(("st", "pump", use("pump"), .6))
         for i, v in w.items.items():
-            if v["h"] == -1: c.append(("item", i))
+            if v["h"] == -1 and v["k"] != "harpoon": c.append(("item", i))
         if p.flares < 2 and w.stock["flare"] > 0: c.append(("st", "supplies", lambda p: s.do("shelf", w="flare"), .5))
+        if s.gear and HAS("lure", w.night) and not p.lures and w.stock["lure"] > 0: c.append(("st", "supplies", lambda p: s.do("shelf", w="lure"), .5))
+        if s.gear and HAS("sampler", w.night) and w.water_cd <= 0 and w.got[0] < w.need[0] and w.powered(S.STATIONS["sampler"][3]): c.append(("st", "sampler", lambda p: (s.do("water"), s.do("exit")), 15))
         if w.got[0] >= w.need[0] and w.got[1] >= w.need[1]: c.append(("st", "ascend", use("ascend"), .5))
         def arm(p):
             if w.spec and p.station == "arm": s.do("specimen", i=next(iter(w.spec)), ok=s.r.random() < .8)
@@ -95,10 +109,11 @@ class Bot:
         a, b = ("st", "arm", arm, 32), ("st", "sonar", son, 38)
         if w.got[1] / w.need[1] < w.got[0] / w.need[0]: a, b = b, a
         c += [x for x in (a, b) if w.powered(S.STATIONS[x[1]][3])] + [("st", "breakers", lambda p: None, 3)]
+        gas = getattr(w, "gas", {}); c = [j for j in c if j[0] != "st" or S.STATIONS[j[1]][3] not in gas]
         s.job = next((j for j in c if free(j)), None); s.path = []
 
 def night(a):
-    seed, n, k, skill = a; w = World(seed=seed); w.night = n
+    seed, n, k, skill, Bot.gear = a; w = World(seed=seed); w.night = n; w.up = dict(json.loads(os.environ.get("BALLAST_UP", "{}")))          # what the crew has bought
     for i in range(k): w.join(i, f"Bot{i}")
     w.handle(0, dict(k="start")); bots = [Bot(w, i, skill) for i in range(k)]
     for b in bots: b.crew = bots
@@ -121,11 +136,12 @@ def night(a):
 
 if __name__ == "__main__":
     seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 6
-    jobs = [(s, n, k, .8) for n in (1, 2, 3, 5, 7) for k in (1, 3) for s in range(seeds)]
-    with ProcessPoolExecutor(7) as ex: R = list(ex.map(night, jobs))
+    nums = lambda i, d: tuple(map(int, sys.argv[i].split(","))) if len(sys.argv) > i else d; nights, crews, gear, workers = nums(2, (1, 2, 3, 5, 7)), nums(3, (1, 3)), nums(4, (1,))[0], nums(5, (4,))[0]
+    jobs = [(s, n, k, .8, bool(gear)) for n in nights for k in crews for s in range(seeds)]
+    with ProcessPoolExecutor(workers) as ex: R = list(ex.map(night, jobs))
     tot = collections.Counter(); st = collections.Counter(); modes = set()
-    for n in (1, 2, 3, 5, 7):
-        for k in (1, 3):
+    for n in nights:
+        for k in crews:
             q = [r for r in R if r["n"] == n and r["k"] == k]
             print(f"night {n} crew {k}: won {sum(r['won'] for r in q)}/{len(q)} ends {[r['t'] for r in q]} got {[r['got'] for r in q][:4]} need {q[0]['need']} first in {[r['first'] for r in q]} visits {[r['visits'] for r in q]}")
             print("    deaths", collections.Counter(d[0] for r in q for d in r["died"]), "min o2 %d batt %d hull %d" % (min(r["low"]["o2"] for r in q), min(r["low"]["batt"] for r in q), min(r["hull"] for r in q)))
