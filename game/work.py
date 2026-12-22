@@ -1,0 +1,133 @@
+# Ballast 1.0.0
+"""The jobs on board: claw arm, core drill, hydrophone, patching leaks, and tearing yourself loose."""
+import math
+import random
+
+from . import shared as S
+from .ui import BONE, CENTER, DIM, GREEN, INK, LEFT, LINE, RED, RIGHT, WHITE, Ring
+
+
+def clamp(v, a=0.0, b=1.0): return a if v < a else b if v > b else v
+def smooth(a, b, r, dt): return a + (b - a) * (1 - math.exp(-r * dt))
+
+
+class Job:
+    station = None                               # the console it runs on, if any
+    def __init__(self, g): self.g = g; self.ui = g.ui; self.t = 0.0; self.over = False; self.np = g.hud.attachNewNode("job"); self.start()
+    def label(self, *a, **k): return self.ui.label(*a, parent=self.np, **k)
+    def rect(self, *a): return self.ui.rect(*a, parent=self.np)
+    def keys(self, s): self.label(s, 0, -.93, .046, BONE, "text", CENTER, strip=True)
+    def close(self): self.np.removeNode()
+    def click(self): pass
+
+
+class Arm(Job):
+    station = "arm"
+    def start(self):
+        g = self.g; self.x, self.y, self.z, self.vx, self.vy = 0.0, 20.6, .2, 0.0, 0.0; self.grip = 0.0; self.hold = None; self.crush = 0.0; self.send = 0.0; self.sw = random.random() * 9; self.low = 0; self.servo = 0.0; a = .92
+        self.rect(-1.52, -.44, -1.16, .30, INK); self.label("Grip", -1.34, .23, .05, BONE, "bold", CENTER); self.rect(-1.36, -.36, -1.32, .18, (1, 1, 1, .10)); self.zone = self.rect(-1.38, 0, -1.30, 0, GREEN[:3] + (.55,)); self.fill = self.rect(-1.36, -.36, -1.32, -.36, BONE); self.gl = self.label("", -1.34, -.42, .036, DIM, "text", CENTER); self.name = self.label("", 0, .80, .062, BONE, "bold", CENTER); self.info = self.label("", 0, .73, .046, DIM, "text", CENTER); self.dl = self.label("", 1.50, .22, .05, GREEN, "text", RIGHT)
+        self.cross = [self.rect(-.03, -.002, -.012, .002, GREEN[:3] + (.5,)), self.rect(.012, -.002, .03, .002, GREEN[:3] + (.5,))]; self.keys("WASD moves the arm. Hold Space to lower it. Hold the left mouse button to close the claw. E to leave.")
+
+    def near(self):
+        b = min(self.g.st.spec.items(), key=lambda q: math.hypot(q[1]["x"] - self.x, q[1]["y"] - self.y), default=None)
+        return b if b and math.hypot(b[1]["x"] - self.x, b[1]["y"] - self.y) < .42 else None
+
+    def update(self, dt):
+        g = self.g; self.t += dt; t = self.t + self.sw; k = g.held_key; up = g.st.up.get("grip", 0); sw = (.34 + .035 * g.st.night) * (1 - .35 * up); ax, ay = k("d") - k("a"), k("w") - k("s"); self.vx = smooth(self.vx, ax * 1.05, 2.6, dt); self.vy = smooth(self.vy, ay * 1.05, 2.6, dt)
+        self.x = clamp(self.x + (self.vx + sw * (math.sin(t * .83) * .6 + math.sin(t * 1.97) * .4)) * dt, -3.1, 3.1); self.y = clamp(self.y + (self.vy + sw * .7 * math.sin(t * 1.13 + 2)) * dt, 19.0, 23.8); down = k("space"); near = self.near(); floor = -2.02
+        self.z = clamp(self.z + (-1.05 if down else .62 if not self.hold else .48) * dt, floor, .6); grip = g.mouse_down; self.grip = clamp(self.grip + (.42 if grip else -.55) * dt); sp = S.SPECIMENS[near[1]["k"]] if near else None
+        if self.hold: d = S.SPECIMENS[self.hold[1]]; need = d[4]; sp = d; lo, hi = need - .11, need + .13
+        elif near: need = sp[4]; lo, hi = need - .11, need + .13
+        else: lo = hi = None
+        low = self.z < floor + .12
+        if self.hold is None and near and low and self.grip > lo: self.hold = (int(near[0]), near[1]["k"]); g.st.spec.pop(near[0], None); g.sfx("servo_loop" if 0 else "jar", None, .5)
+        if self.hold:
+            if self.grip > hi:
+                self.crush += dt
+                if self.crush > .75: self.fail("Too tight. It broke apart in the claw.")
+            else: self.crush = max(0, self.crush - dt)
+            if self.hold and self.grip < lo and not low: self.fail("Too loose. It slipped away.")
+            if self.hold and self.z >= .55: g.send(dict(k="specimen", i=self.hold[0], ok=True)); g.sfx("jar", None, .8); self.hold = None; self.grip = .1; self.z = .5
+        self.zone.box(-1.38, -.36 + .54 * (lo or 0), -1.30, -.36 + .54 * (hi or 0)) if lo is not None else self.zone.box(-1.38, -2, -1.30, -2); self.fill.box(-1.36, -.36, -1.32, -.36 + .54 * self.grip); self.fill.col(RED if hi and self.grip > hi else GREEN if lo is not None and self.grip > lo else BONE)
+        self.name.set(("Holding: " if self.hold else "") + (sp[0] if sp else "")); self.info.set("Raise it. Keep the grip in the green." if self.hold else (sp[2] if sp else "")); self.dl.set(f"{clamp((.6 - self.z) / 2.62) * 100:.0f}% down"); self.gl.set("Too tight" if self.hold and hi and self.grip > hi else "", RED)
+        mv = abs(self.vx) + abs(self.vy) + (.6 if down or self.z < .55 else 0); self.servo = smooth(self.servo, min(1, mv), 8, dt); g.audio.loop("servo", "servo_loop", None, .30 * self.servo, .85 + .25 * self.servo); g.st.arm_cmd = [self.x, self.y, self.z, self.grip]; g.view.arm = [self.x, self.y, self.z + .02 * math.sin(t * 3), self.grip, 0]; g.st.jaw = self.hold[1] if self.hold else 0; self.send -= dt
+        if self.send < 0: self.send = .1; g.send(dict(k="arm", a=[self.x, self.y, self.z, self.grip, list(S.SPECIMENS).index(self.hold[1]) + 1 if self.hold else 0]))
+
+    def fail(self, why): self.g.send(dict(k="specimen", i=self.hold[0], ok=False)); self.g.note(why); self.g.sfx("jar", None, .5, .7); self.hold = None; self.crush = 0; self.grip = 0
+
+    def close(self):
+        if self.hold: self.g.send(dict(k="specimen", i=self.hold[0], ok=False)); self.hold = None
+        self.g.st.jaw = 0; super().close()
+
+
+class Drill(Job):
+    station = "drill"
+    def start(self):
+        self.p = 0.0; self.depth = 0.0; self.heat = 0.0; self.c = .45; self.tc = .45; self.lt = 0.0; self.jam = 0.0; self.rock = "Silt"; self.good = 0.0
+        self.rect(-.62, -.86, .62, -.44, INK); self.label("Core drill", -.58, -.51, .046, BONE, "bold"); self.rl = self.label("", .58, -.51, .046, DIM, "text", RIGHT); y = -.60; self.label("Pressure", -.58, y, .044, DIM); self.rect(-.32, y, .58, y + .026, (1, 1, 1, .10)); self.band = self.rect(0, y, 0, y + .026, GREEN[:3] + (.5,)); self.pin = self.rect(0, y - .012, 0, y + .038, BONE)
+        y = -.69; self.label("Heat", -.58, y, .044, DIM); self.rect(-.32, y, .58, y + .026, (1, 1, 1, .10)); self.hf = self.rect(-.32, y, -.32, y + .026, BONE); y = -.78; self.label("Depth", -.58, y, .044, DIM); self.rect(-.32, y, .58, y + .026, (1, 1, 1, .10)); self.df = self.rect(-.32, y, -.32, y + .026, BONE); self.keys("Hold the left mouse button to push down. Keep the marker in the green. E to leave.")
+
+    def update(self, dt):
+        g = self.g; self.t += dt; push = (g.mouse_down or g.held_key("space")) and self.jam <= 0; self.lt -= dt; self.jam = max(0, self.jam - dt)
+        if self.lt < 0: self.lt = random.uniform(2.4, 5.0); self.rock, self.tc = random.choice([("Silt", .30), ("Clay", .42), ("Mudstone", .52), ("Basalt", .74), ("Iron crust", .64), ("Something hollow", .20)])
+        self.c = smooth(self.c, self.tc, 1.5, dt); self.p = clamp(self.p + (.62 if push else -.75) * dt); w = .105; off = self.p - self.c; ok = abs(off) < w; self.good = smooth(self.good, float(ok), 6, dt)
+        if ok: self.depth += dt / 24; self.heat = max(0, self.heat - dt * .05)
+        elif off > 0: self.heat += dt * (.16 + .5 * off); self.depth += dt / 60
+        else: self.heat = max(0, self.heat - dt * .12)
+        if self.heat >= 1: self.heat = .55; self.jam = 2.6; self.p = 0; self.depth = max(0, self.depth - .12); g.note("The bit jammed. Ease off when it runs hot."); g.sfx("bash", None, .5, 1.3); g.shake(.4)
+        X = lambda v: -.32 + .90 * v; y = -.60; self.band.box(X(clamp(self.c - w)), y, X(clamp(self.c + w)), y + .026); self.pin.box(X(self.p) - .004, y - .012, X(self.p) + .004, y + .038); self.hf.box(-.32, -.69, X(clamp(self.heat)), -.664).col(RED if self.heat > .7 else BONE); self.df.box(-.32, -.78, X(clamp(self.depth)), -.754); self.rl.set("Jammed" if self.jam > 0 else self.rock, RED if self.jam > 0 else DIM)
+        g.shake(.012 + .05 * self.p * (1 if self.jam <= 0 else 0), True); g.audio.loop("drill_me", "drill_loop", (2.4, 9.9, 1.0), .30 + .5 * self.p, .80 + .35 * self.p - (.25 if self.heat > .7 else 0), 16)
+        if self.depth >= 1: g.send(dict(k="core")); g.sfx("jar", None, .8); g.note("A clean core. It is on the rack beside you."); self.depth = 0; self.heat *= .4; self.p = 0
+
+
+class Sonar(Job):
+    station = "sonar"
+    def start(self):
+        g = self.g; self.b = random.uniform(0, 360); self.f = .5; self.lock = 0.0; self.cur = None; self.s = 0.0; self.names = {}; g.st.listening = True; self.vb = self.vf = 0.0; self.rect(-1.50, -.86, -.62, -.42, INK); self.rect(.62, -.86, 1.50, -.42, INK)
+        self.label("Bearing", -1.46, -.50, .046, DIM); self.bl = self.label("", -.66, -.50, .056, GREEN, "text", RIGHT); self.ring = Ring(self.ui, -1.22, -.68, .13, self.np); self.ring.arc("o", 0, 360, 1, LINE, 2); [self.ring.hand(f"t{a}", a, .86, 1, LINE, 2) for a in range(0, 360, 30)]
+        self.label("Frequency", -1.00, -.62, .044, DIM); self.rect(-1.0, -.68, -.66, -.674, LINE); self.fp = self.rect(-1.0, -.70, -.99, -.655, GREEN); self.label("Signal", .66, -.50, .046, DIM); self.sl = self.label("", 1.46, -.50, .05, GREEN, "text", RIGHT); self.bars = [self.rect(.66 + i * .040, -.62, .69 + i * .040, -.56, (1, 1, 1, .08)) for i in range(20)]
+        self.tl = self.label("Tape", .66, -.72, .046, DIM); self.rect(.66, -.79, 1.46, -.77, (1, 1, 1, .10)); self.tf = self.rect(.66, -.79, .66, -.77, BONE); self.msg = self.label("", 0, .78, .055, BONE, "bold", CENTER); self.sub = self.label("", 0, .71, .046, DIM, "text", CENTER); self.keys("A and D turn the hydrophone, W and S change frequency, Shift is for fine tuning. It records while the signal is good. E to leave.")
+
+    def update(self, dt):
+        g = self.g; self.t += dt; k = g.held_key; fine = .28 if k("shift") else 1.0; self.vb = smooth(self.vb, (k("d") - k("a")) * 62 * fine, 7, dt); self.vf = smooth(self.vf, (k("w") - k("s")) * .34 * fine, 7, dt); self.b = (self.b + self.vb * dt) % 360; self.f = clamp(self.f + self.vf * dt); w = 1 + .35 * g.st.up.get("filter", 0); best, bs = None, 0.0; cb = g.st.env.get("cb", {}); lst = []
+        for i, c in g.st.contacts.items():
+            tb = cb.get(str(i), c["b"]); c["b"] = c["b"] + ((tb - c["b"] + 180) % 360 - 180) * min(1, dt * 3); d = abs((c["b"] - self.b + 180) % 360 - 180); lst.append(dict(b=c["b"], f=c["f"])); fs = c["f"] + .035 * math.sin(self.t * .5 + float(i)); s = math.exp(-(d / (15 * w)) ** 2) * math.exp(-((self.f - fs) / (.060 * w)) ** 2); far = math.exp(-(d / (22 * w)) ** 2) * math.exp(-((self.f - fs) / (.16 * w)) ** 2)
+            if max(s, far * .3) > bs: bs, best = max(s, far * .3), i
+        self.s = smooth(self.s, bs, 5, dt); g.view.waterfall(dt, lst, self.b, 15 * w)
+        if best != self.cur and bs > .25: self.cur = best; self.lock = 0
+        rec = self.cur in g.st.contacts and best == self.cur and self.s > .60; c = g.st.contacts.get(self.cur)
+        if rec: self.lock += dt / 17
+        else: self.lock = max(0, self.lock - dt / 26)
+        A = g.audio; A.loop("so_sea", "sea_loop", None, .50, 1, 8, 3); A.loop("so_static", "static_loop", None, .30 * (1 - self.s) ** 1.4 + .015, 1, 8, 6)
+        if c: A.loop("so_sig", "sig_" + c["s"], None, .95 * self.s ** 1.3, 1, 8, 6)
+        if rec: A.loop("so_tape", "tape_loop", None, .10)
+        self.bl.set(f"{self.b:03.0f}°"); self.ring.hand("h", self.b, 0, .95, GREEN, 4); self.fp.box(-1.0 + .335 * self.f, -.70, -.992 + .335 * self.f, -.655); n = int(self.s * 20 + .5); self.sl.set("Good" if self.s > .6 else "Weak" if self.s > .2 else "Noise", GREEN if self.s > .6 else BONE if self.s > .2 else DIM)
+        for i, b in enumerate(self.bars): b.col((GREEN if i >= 12 else BONE)[:3] + (.95,) if i < n else (1, 1, 1, .08))
+        self.tf.box(.66, -.79, .66 + .80 * clamp(self.lock), -.77); self.tl.set("Tape is recording" if rec else "Tape", GREEN if rec else DIM); self.msg.set((S.SIGNALS[c["s"]][0] if self.lock > .35 else "Something is out there") if c and self.s > .25 else ""); self.sub.set(S.SIGNALS[c["s"]][2] if c and self.lock > .6 else "")
+        if self.lock >= 1 and c: g.send(dict(k="tape", i=int(self.cur))); g.sfx("switch", None, .8); g.note("Recorded. The tape is on the desk. Take it to the archive in the lab."); g.st.contacts.pop(self.cur, None); self.cur = None; self.lock = 0
+
+    def close(self): self.g.st.listening = False; super().close()
+
+
+class Leak(Job):
+    def __init__(self, g, i): self.i = i; super().__init__(g)
+    def start(self): self.ring = Ring(self.ui, 0, 0, .20, self.np); self.ring.arc("o", 0, 360, 1, LINE, 3); self.a = 0.0; self.new(); self.keys("Click when the hand is in the green. E to let go."); self.label("Patch the leak", 0, .27, .05, BONE, "bold", CENTER); self.wait = 0.0
+    def new(self): self.c = (self.a + random.uniform(120, 260)) % 360; self.w = max(15, 25 - self.g.st.night); self.ring.arc("z", self.c - self.w, self.c + self.w, 1, GREEN, 9)
+
+    def update(self, dt):
+        self.t += dt; self.wait = max(0, self.wait - dt); self.a = (self.a + dt * (165 + 9 * self.g.st.night)) % 360; self.ring.hand("h", self.a, .72, 1.12, RED if self.wait > 0 else BONE, 5); x, y = S.LEAKS[self.i][:2]
+        if self.i not in self.g.st.leaks or math.hypot(self.g.me.x - x, self.g.me.y - y) > 2.3: self.over = True
+
+    def click(self):
+        if self.wait > 0: return
+        g = self.g; p = S.LEAKS[self.i][:3]
+        if abs((self.a - self.c + 180) % 360 - 180) < self.w + 2: g.send(dict(k="leakfix", i=self.i)); g.sfx("wrench", p, 1.0); g.view.hands.reach = 1; self.new()
+        else: self.wait = .8; g.sfx("wrench", p, .7, .6); g.shake(.25); g.view.steam(p[0] * .95, p[1], p[2], (-p[0] * .5, 0, 0), 8)
+
+
+class Struggle(Job):
+    def __init__(self, g, need): self.need = need; self.n = 0; self.last = ""; super().__init__(g)
+    def start(self): self.l = self.label("A", -.16, -.40, .16, BONE, "bold", CENTER); self.r = self.label("D", .16, -.40, .16, BONE, "bold", CENTER); self.rect(-.30, -.50, .30, -.48, (1, 1, 1, .15)); self.f = self.rect(-.30, -.50, -.30, -.48, RED); self.label("Break free", 0, -.22, .06, RED, "bold", CENTER)
+    def update(self, dt): self.t += dt; k = self.t % .3 < .15; self.l.set("A", BONE if self.last != "a" and k else BONE); self.r.set("D", BONE if self.last != "d" and k else BONE); self.f.box(-.30, -.50, -.30 + .60 * clamp(self.n / self.need), -.48)
+    def press(self, k):
+        if k != self.last: self.last = k; self.n += 1; self.g.send(dict(k="struggle")); self.g.shake(.12)

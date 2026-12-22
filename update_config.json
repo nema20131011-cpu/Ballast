@@ -1,0 +1,124 @@
+{
+  "game_file": "ballast.py",
+  "version_url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/version.txt",
+  "game_url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/ballast.py",
+  "required_marker": "BALLAST",
+  "min_size_bytes": 2000,
+  "extra_files": [
+    {
+      "path": "game/__init__.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/__init__.py",
+      "min_size_bytes": 20
+    },
+    {
+      "path": "game/audio.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/audio.py",
+      "min_size_bytes": 3992
+    },
+    {
+      "path": "game/client.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/client.py",
+      "min_size_bytes": 29990
+    },
+    {
+      "path": "game/gfx.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/gfx.py",
+      "min_size_bytes": 10542
+    },
+    {
+      "path": "game/monster.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/monster.py",
+      "min_size_bytes": 13206
+    },
+    {
+      "path": "game/netcode.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/netcode.py",
+      "min_size_bytes": 6573
+    },
+    {
+      "path": "game/rig.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/rig.py",
+      "min_size_bytes": 11936
+    },
+    {
+      "path": "game/screens.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/screens.py",
+      "min_size_bytes": 9513
+    },
+    {
+      "path": "game/shaders.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/shaders.py",
+      "min_size_bytes": 12763
+    },
+    {
+      "path": "game/shared.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/shared.py",
+      "min_size_bytes": 8450
+    },
+    {
+      "path": "game/sim.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/sim.py",
+      "min_size_bytes": 14022
+    },
+    {
+      "path": "game/skeletons.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/skeletons.py",
+      "min_size_bytes": 1110
+    },
+    {
+      "path": "game/ui.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/ui.py",
+      "min_size_bytes": 6202
+    },
+    {
+      "path": "game/view.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/view.py",
+      "min_size_bytes": 14531
+    },
+    {
+      "path": "game/work.py",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/work.py",
+      "min_size_bytes": 7252
+    },
+    {
+      "path": "assets/models/bodies.npz",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/models/bodies.npz",
+      "min_size_bytes": 1897969
+    },
+    {
+      "path": "assets/models/world.npz",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/models/world.npz",
+      "min_size_bytes": 2267436
+    },
+    {
+      "path": "assets/music/chase.ogg",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/music/chase.ogg",
+      "min_size_bytes": 156389
+    },
+    {
+      "path": "assets/music/dread.ogg",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/music/dread.ogg",
+      "min_size_bytes": 371838
+    },
+    {
+      "path": "assets/music/lose.ogg",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/music/lose.ogg",
+      "min_size_bytes": 60418
+    },
+    {
+      "path": "assets/music/menu.ogg",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/music/menu.ogg",
+      "min_size_bytes": 497619
+    },
+    {
+      "path": "assets/music/near.ogg",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/music/near.ogg",
+      "min_size_bytes": 222050
+    },
+    {
+      "path": "assets/music/win.ogg",
+      "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/assets/music/win.ogg",
+      "min_size_bytes": 85583
+    }
+  ]
+}

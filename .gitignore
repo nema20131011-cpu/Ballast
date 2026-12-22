@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.bak
+*.tmp
+ballast_save.json
+ballast_settings.json

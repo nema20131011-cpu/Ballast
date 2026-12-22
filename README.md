@@ -1,0 +1,63 @@
+# Ballast
+
+A first-person horror game for 1 to 6 players. You keep an old research submarine alive on the floor of a cave while something black and very tall looks for a way in.
+
+## Download
+
+On https://github.com/nema20131011-cpu/Ballast click **Code**, then **Download ZIP**, and unpack it anywhere. After that the game updates itself: every start with `play_ballast.bat` checks for a new version first.
+
+## Start
+
+Double-click **`play_ballast.bat`**.
+
+You need Python 3.10 or newer from [python.org](https://www.python.org/downloads/) (tick "Add python.exe to PATH" when you install it). The first start installs the rest (`panda3d` and `numpy`) by itself.
+
+## Play with friends over Radmin VPN
+
+1. Everybody joins the same network in Radmin VPN.
+2. One player clicks **Host a boat**. The lobby shows their address, it starts with `26.`. Clicking it copies it.
+3. The others click **Join a boat**. The boat usually appears on the right by itself. If it does not, they type the address and click **Join**.
+
+If a friend cannot connect, Windows Firewall is almost always the reason. On the host's PC, allow Python on **private and public** networks. Windows treats Radmin's network as public. The game uses port 47810, TCP and UDP.
+
+Everybody needs the same version of the game. Port forwarding is not needed.
+
+## A night
+
+Every night the boat sinks into a deeper cave. The company wants a number of **specimens** and **recordings**.
+
+- **Claw arm** (sampling bay): grab things from the sea floor. Every specimen needs its own grip strength.
+- **Core drill** (sampling bay): drill rock through the open moon pool. It is loud, and the pool is an open door.
+- **Hydrophone** (listening room): find a signal by bearing and frequency, and hold it until the tape is full.
+- Carry specimens and cores to the freezer and tapes to the archive. Both are in the lab.
+- When you have enough, pull the ballast lever in the control room and stay alive for 40 seconds.
+
+Meanwhile the boat falls apart: leaks, tripped breakers, a battery that needs the noisy generator, an air scrubber that needs new filters.
+
+If you die, you are dead until the next night. You watch through the security cameras and can tap on their speakers to warn the others.
+
+## Keys
+
+| Key | |
+|---|---|
+| W A S D | Walk |
+| Shift | Run (it hears that) |
+| C | Crouch |
+| E | Use, take, open, leave |
+| F | Flashlight |
+| G | Drop a flare |
+| H | Use a bandage |
+| Q | Drop what you carry |
+| T | Talk on the intercom (typing) |
+| Space | Hold your breath while hiding |
+| A and D, quickly | Break free |
+| 1 to 7 | Choose in the breaker panel and at the supply shelf |
+| Esc, F11 | Pause menu, full screen |
+
+## If it runs slowly
+
+Settings, Graphics: Low. It needs a graphics card with OpenGL 3.3. Bright flashes and camera shake can be turned off there too.
+
+## Files
+
+`ballast_save.json` is the host's progress and `ballast_settings.json` your settings. Delete one to start fresh. Sounds, surfaces and typefaces are listed in `CREDITS.md`.

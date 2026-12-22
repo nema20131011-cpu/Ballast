@@ -1,0 +1,353 @@
+# Ballast 1.0.0
+"""Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
+import heapq
+import math
+
+VERSION = "1.0.0"
+PORT = 47810
+MAX_PLAYERS = 6
+NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
+
+# ------------------------------------------------------------------------------- layout (metres)
+# x: port(-) starboard(+), y: stern(-) bow(+), z up. The hull is a tube along y.
+HULL_R, HULL_Z = 3.6, 1.0
+ENGINE, QUARTERS, LISTEN, LAB, CONTROL, BAY, CORRIDOR, OUTSIDE = range(8)
+ROOM_NAMES = ["Engine Room", "Crew Quarters", "Listening Room", "Lab", "Control Room", "Sampling Bay", "Corridor", "Outside"]
+ROOMS = [  # x0, y0, x1, y1, ceiling
+    (-3.25, -17.0, 3.25, -8.1, 2.95),
+    (-3.25, -8.0, -1.0, -0.05, 2.5),
+    (-3.25, 0.05, -1.0, 8.0, 2.5),
+    (1.0, -8.0, 3.25, -0.05, 2.5),
+    (1.0, 0.05, 3.25, 8.0, 2.5),
+    (-3.25, 8.1, 3.25, 16.6, 2.95),
+    (-0.9, -8.0, 0.9, 8.0, 2.3),
+]
+DOOR_W, DOOR_H = 0.94, 1.98
+# x, y, axis ("y": you walk along y through it), room a, room b
+DOORS = [
+    (0.0, -8.05, "y", CORRIDOR, ENGINE),
+    (0.0, 8.05, "y", CORRIDOR, BAY),
+    (-0.95, -5.6, "x", CORRIDOR, QUARTERS),
+    (-0.95, 2.6, "x", CORRIDOR, LISTEN),
+    (0.95, -2.6, "x", CORRIDOR, LAB),
+    (0.95, 5.4, "x", CORRIDOR, CONTROL),
+    (-2.3, -8.05, "y", QUARTERS, ENGINE),
+    (-2.3, 8.05, "y", LISTEN, BAY),
+    (2.0, 0.0, "y", LAB, CONTROL),
+]
+PAIR = {}
+for _i, _d in enumerate(DOORS): PAIR[_d[3], _d[4]] = PAIR[_d[4], _d[3]] = _i
+
+POOL = (0.0, 11.4, 0.85)                                    # moon pool: centre and half-size
+VENTS = [(0.0, -11.5, ENGINE), (-2.0, -3.4, QUARTERS), (-2.0, 5.2, LISTEN), (2.0, -5.6, LAB), (2.0, 2.6, CONTROL), (0.0, 0.2, CORRIDOR)]
+LAMPS = [  # x, y, z, room: ceiling lights
+    (0.0, -4.3, 2.17, CORRIDOR), (0.0, 3.9, 2.17, CORRIDOR), (1.1, -10.4, 2.80, ENGINE), (0.9, -15.3, 2.80, ENGINE), (-2.0, -5.7, 2.38, QUARTERS),
+    (-2.0, 3.0, 2.38, LISTEN), (1.95, -3.4, 2.38, LAB), (1.95, 4.6, 2.38, CONTROL), (0.0, 9.3, 2.80, BAY), (0.0, 14.0, 2.80, BAY)]
+PORTHOLES = [  # x side, y, z, room
+    (-1, -4.6, 1.5, QUARTERS), (-1, 1.5, 1.5, LISTEN), (1, -1.4, 1.5, LAB), (1, 6.9, 1.5, CONTROL), (1, 12.6, 1.5, BAY), (-1, 13.4, 1.5, BAY)]
+
+# solid furniture: x0, y0, x1, y1, height, kind (used for collision AND to build the 3D models)
+PROPS = [
+    (-1.75, -14.3, 0.05, -12.5, 1.55, "generator"),
+    (1.75, -16.9, 3.25, -14.9, 1.25, "batteries"),
+    (2.65, -13.6, 3.25, -12.2, 2.05, "breakers"),
+    (2.45, -11.4, 3.25, -10.2, 1.95, "scrubber"),
+    (-3.25, -16.9, -2.35, -15.6, 1.2, "pump"),
+    (-3.25, -10.8, -2.65, -9.6, 1.9, "lockerE"),
+    (-3.25, -4.4, -2.45, -2.4, 1.95, "bunk"),
+    (-3.25, -7.4, -2.45, -6.5, 1.95, "lockerQ"),
+    (-3.25, -2.2, -2.45, -0.3, 1.95, "bunk"),
+    (-1.55, -0.95, -1.0, -0.1, 0.8, "table"),
+    (-3.25, 2.6, -2.35, 4.8, 1.3, "sonar"),
+    (-3.25, 5.7, -2.6, 6.9, 1.9, "tapeshelf"),
+    (-1.5, 6.0, -1.0, 7.1, 1.9, "lockerL"),
+    (2.45, -4.6, 3.25, -3.3, 1.95, "freezer"),
+    (2.45, -3.1, 3.25, -1.9, 1.35, "archive"),
+    (1.0, -7.9, 2.1, -7.2, 1.95, "supplies"),
+    (2.45, -7.4, 3.25, -5.6, 0.95, "bench"),
+    (2.35, 1.3, 3.25, 3.4, 1.35, "helm"),
+    (2.45, 3.6, 3.25, 5.6, 1.9, "cctv"),
+    (1.0, 6.9, 1.6, 7.9, 1.9, "lockerC"),
+    (-1.0, 15.3, 1.0, 16.6, 1.2, "arm"),
+    (2.35, 9.2, 3.25, 10.6, 1.5, "drill"),
+    (-3.25, 9.6, -2.7, 10.8, 1.9, "lockerB"),
+    (-3.25, 14.4, -2.2, 15.8, 1.1, "crates"),
+    (2.2, 14.6, 3.25, 15.9, 1.1, "crates"),
+]
+# hiding places: x, y to hide at, facing (degrees, 0 = +y), spot to stand when leaving, kind
+HIDES = [
+    (-2.95, -10.2, -90, (-2.25, -10.2), "locker"), (-2.9, -6.95, -90, (-2.0, -6.95), "locker"), (-1.25, 6.55, 90, (-1.95, 6.55), "locker"),
+    (1.3, 7.4, -90, (2.05, 7.4), "locker"), (-2.98, 10.2, -90, (-2.3, 10.2), "locker"), (-2.85, -3.4, -90, (-2.05, -3.4), "bunk"), (-2.85, -1.25, -90, (-2.05, -1.25), "bunk")]
+CAMS = [  # x, y, z, heading, pitch, room
+    (3.0, -16.6, 2.6, 37, -24, ENGINE), (-1.2, -0.5, 2.25, 162, -26, QUARTERS), (-1.25, 0.5, 2.25, 14, -24, LISTEN), (1.25, -0.5, 2.25, 197, -26, LAB),
+    (1.25, 7.6, 2.25, 196, -24, CONTROL), (-3.0, 16.0, 2.55, 212, -24, BAY), (0.0, -7.7, 2.15, 0, -13, CORRIDOR)]
+LEAKS = [  # x, y, z, room: where the hull can crack
+    (-3.35, -12.0, 1.7, ENGINE), (3.4, -9.2, 1.4, ENGINE), (1.0, -16.8, 1.8, ENGINE), (-3.4, -5.4, 1.5, QUARTERS), (-3.4, -0.6, 1.8, QUARTERS),
+    (-3.4, 2.1, 1.7, LISTEN), (-3.4, 7.4, 1.4, LISTEN), (3.4, -5.1, 1.6, LAB), (3.4, -0.9, 1.4, LAB), (3.4, 0.7, 1.7, CONTROL), (3.4, 6.2, 1.5, CONTROL),
+    (-3.4, 11.8, 1.6, BAY), (3.4, 11.7, 1.7, BAY), (-2.0, 16.5, 1.5, BAY)]
+
+# things you can use: id -> (x, y, z, room, label)
+STATIONS = {
+    "arm": (0.0, 15.35, 1.15, BAY, "Work the claw arm"),
+    "drill": (2.45, 9.9, 1.2, BAY, "Work the core drill"),
+    "pool": (1.45, 12.6, 1.1, BAY, "Moon pool cover"),
+    "sonar": (-2.4, 3.7, 1.2, LISTEN, "Listen on the hydrophone"),
+    "freezer": (2.55, -3.95, 1.2, LAB, "Specimen freezer"),
+    "archive": (2.55, -2.5, 1.1, LAB, "Tape archive"),
+    "supplies": (1.55, -7.25, 1.2, LAB, "Supply shelf"),
+    "board": (2.45, 2.7, 1.2, CONTROL, "Flood lights"),
+    "shock": (2.45, 1.75, 1.2, CONTROL, "Electrify the hull"),
+    "ascend": (1.25, 4.35, 1.3, CONTROL, "Blow the ballast tanks"),
+    "generator": (-0.1, -13.4, 1.2, ENGINE, "Generator"),
+    "breakers": (2.7, -12.9, 1.3, ENGINE, "Breaker panel"),
+    "scrubber": (2.5, -10.8, 1.2, ENGINE, "Air scrubber"),
+    "pump": (-2.4, -16.2, 1.0, ENGINE, "Bilge pump"),
+    "charger": (2.0, -14.95, 1.1, ENGINE, "Recharge flashlight"),
+    "charger2": (2.45, 5.9, 1.1, CONTROL, "Recharge flashlight"),
+}
+SPAWNS = [(-0.4, -1.0), (0.4, -1.0), (-0.4, 1.0), (0.4, 1.0), (-0.4, 3.2), (0.4, 3.2)]
+
+# ------------------------------------------------------------------------------- samples
+SPECIMENS = {  # id: (name, pay, note, how often, grip needed 0..1)
+    "nodule": ("Manganese nodule", 40, "Grows one centimetre in a million years.", 5, .55),
+    "coral": ("Blind coral", 55, "White, because nothing down here has eyes.", 4, .30),
+    "worm": ("Tube worm cluster", 60, "It pulled back when the light touched it.", 4, .38),
+    "sponge": ("Glass sponge", 70, "A skeleton spun out of glass. Do not squeeze.", 3, .20),
+    "tooth": ("Fossil tooth", 85, "Eighteen centimetres. Worn on one side.", 2, .62),
+    "buckle": ("Diver's helmet valve", 95, "Brass. Stamped 1961. We are the first boat here.", 1, .68),
+    "egg": ("Black egg", 160, "Warm. It should not be warm.", 1, .42),
+}
+CORE = ("Rock core", 65, "The layers are bent, as if something pushed from below.")
+SIGNALS = {  # id: (name, pay, note, real-world explanation)
+    "bloop": ("The Bloop", 90, "Heard across 5,000 km in 1997. Now thought to be a giant ice quake."),
+    "upsweep": ("Upsweep", 75, "Rising wails, first heard in 1991. Probably undersea volcanoes."),
+    "slowdown": ("Slow Down", 80, "Recorded 1997. An iceberg grinding to a stop on the sea floor."),
+    "train": ("Train", 80, "Recorded 1997. An iceberg dragging along the bottom of the Ross Sea."),
+    "whistle": ("Whistle", 70, "Recorded 1997 near a volcano. Boiling water meeting lava."),
+    "julia": ("Julia", 85, "Recorded 1999. Loud enough to be heard on every hydrophone in the ocean."),
+    "whale52": ("52 Hz whale", 100, "A whale that sings at a pitch no other whale uses."),
+    "humpback": ("Humpback song", 45, "Alaska. A song that changes a little every year."),
+    "minke": ("Minke pulse train", 45, "Atlantic minke whale, beating like a slow engine."),
+    "blue_ne": ("Blue whale, NE Pacific", 55, "The loudest animal that has ever lived."),
+    "blue_sp": ("Blue whale, S Pacific", 55, "Below human hearing. Sped up ten times on this tape."),
+    "fin": ("Fin whale pulses", 45, "Once mistaken for enemy submarines."),
+    "icetremor": ("Ice tremor", 65, "An iceberg singing as it scrapes past another."),
+    "calving": ("Ice calving", 60, "A glacier letting go."),
+    "tremor": ("Volcanic tremor", 60, "South of Japan. The note is a chamber full of moving magma."),
+    "tenant": ("Unknown contact", 220, "It is not far away. It is not below us either."),
+}
+
+SHOP = {  # id: (name, price per level, max level, text)
+    "flare": ("Flares", 60, 3, "+1 flare on the shelf every night"),
+    "medkit": ("Bandages", 60, 3, "+1 bandage on the shelf every night"),
+    "battery": ("Bigger flashlight battery", 90, 3, "+40% flashlight time"),
+    "bolts": ("Door bolts", 130, 3, "Closed doors hold 45% longer"),
+    "welds": ("Hull welds", 120, 3, "Leaks open up more slowly"),
+    "grip": ("Claw stabilizer", 110, 2, "The claw arm sways less"),
+    "filter": ("Hydrophone filter", 110, 2, "Signals are easier to hold"),
+    "cells": ("Battery cells", 140, 3, "+25% ship battery"),
+    "trap": ("Vent alarms", 160, 1, "A buzzer sounds when something moves in the vents"),
+}
+
+
+def quota(night, players):
+    """(physical samples, sound samples) needed to be paid."""
+    return 2 + min(3, night // 4) + max(0, players - 1), 1 + min(3, (night + 1) // 4) + max(0, players - 2)
+
+
+def room_at(x, y):
+    for i, (x0, y0, x1, y1, _) in enumerate(ROOMS):
+        if x0 - .06 <= x <= x1 + .06 and y0 - .06 <= y <= y1 + .06: return i
+    return OUTSIDE
+
+
+# ------------------------------------------------------------------------------- walls and paths
+def _wall_boxes():
+    """Solid walls between rooms, with holes where the doors are."""
+    out = []
+
+    def wall(axis, c, a, b, half):
+        gaps = sorted((d[0] if axis == "y" else d[1]) for d in DOORS if d[2] == axis and abs((d[1] if axis == "y" else d[0]) - c) < .2
+                      and a < (d[0] if axis == "y" else d[1]) < b)
+        s = a
+        for g in gaps + [None]:
+            e = b if g is None else g - DOOR_W / 2
+            if e > s: out.append((s, c - half, e, c + half) if axis == "y" else (c - half, s, c + half, e))
+            if g is not None: s = g + DOOR_W / 2
+    wall("y", -8.05, -3.6, 3.6, .1); wall("y", 8.05, -3.6, 3.6, .1)
+    wall("x", -.95, -8.0, 8.0, .07); wall("x", .95, -8.0, 8.0, .07)
+    wall("y", 0.0, -3.6, -.95, .07); wall("y", 0.0, .95, 3.6, .07)
+    return out
+
+
+WALLS = _wall_boxes()
+SOLIDS = WALLS + [p[:4] for p in PROPS]
+BOUNDS = [(-9, -40, -3.25, 40), (3.25, -40, 9, 40), (-9, -40, 9, -17.0), (-9, 16.6, 9, 40)]
+
+
+def door_box(i):
+    x, y, ax = DOORS[i][:3]
+    return (x - DOOR_W / 2, y - .09, x + DOOR_W / 2, y + .09) if ax == "y" else (x - .09, y - DOOR_W / 2, x + .09, y + DOOR_W / 2)
+
+
+def pool_box():
+    x, y, h = POOL
+    return x - h, y - h, x + h, y + h
+
+
+def collide(x, y, r, doors, pool_open=False):
+    """Pushes a circle out of everything solid. doors: how far each door is open (0..1)."""
+    boxes = SOLIDS + BOUNDS + [door_box(i) for i, o in enumerate(doors) if o < .6]
+    if pool_open: boxes = boxes + [pool_box()]
+    for _ in range(3):
+        moved = False
+        for x0, y0, x1, y1 in boxes:
+            if x + r <= x0 or x - r >= x1 or y + r <= y0 or y - r >= y1: continue
+            cx, cy = min(max(x, x0), x1), min(max(y, y0), y1)
+            dx, dy = x - cx, y - cy; d2 = dx * dx + dy * dy
+            if d2 > r * r - 1e-9: continue
+            if d2 > 1e-9:
+                d = math.sqrt(d2); x, y = cx + dx / d * r, cy + dy / d * r
+            else:                                             # centre is inside: leave by the nearest side
+                m = min((x - x0, 0), (x1 - x, 1), (y - y0, 2), (y1 - y, 3))[1]
+                if m == 0: x = x0 - r
+                elif m == 1: x = x1 + r
+                elif m == 2: y = y0 - r
+                else: y = y1 + r
+            moved = True
+        if not moved: break
+    return x, y
+
+
+def _hit(ax, ay, bx, by, box):
+    x0, y0, x1, y1 = box; t0, t1 = 0.0, 1.0
+    for a, d, lo, hi in ((ax, bx - ax, x0, x1), (ay, by - ay, y0, y1)):
+        if abs(d) < 1e-9:
+            if a < lo or a > hi: return False
+        else:
+            u, v = (lo - a) / d, (hi - a) / d
+            if u > v: u, v = v, u
+            t0, t1 = max(t0, u), min(t1, v)
+            if t0 > t1: return False
+    return True
+
+
+TALL = [p[:4] for p in PROPS if p[4] > 1.5]
+
+
+def sees(ax, ay, bx, by, doors):
+    """True if nothing tall stands between two points."""
+    for b in WALLS:
+        if _hit(ax, ay, bx, by, b): return False
+    for b in TALL:
+        if _hit(ax, ay, bx, by, b): return False
+    return not any(o < .5 and _hit(ax, ay, bx, by, door_box(i)) for i, o in enumerate(doors))
+
+
+CELL = .25
+GX, GY = 27, 136
+X0, Y0 = -3.375, -17.1
+
+
+def _grid(r=.27):
+    g = [[True] * GX for _ in range(GY)]
+    for j in range(GY):
+        for i in range(GX):
+            x, y = X0 + i * CELL, Y0 + j * CELL
+            for x0, y0, x1, y1 in SOLIDS + BOUNDS:
+                cx, cy = min(max(x, x0), x1), min(max(y, y0), y1)
+                if (x - cx) ** 2 + (y - cy) ** 2 < r * r: g[j][i] = False; break
+    return g
+
+
+GRID = _grid()
+_doorcell = {}
+for _i in range(len(DOORS)):
+    _b = door_box(_i)
+    for _j in range(GY):
+        for _k in range(GX):
+            if _b[0] - .1 <= X0 + _k * CELL <= _b[2] + .1 and _b[1] - .2 <= Y0 + _j * CELL <= _b[3] + .2: _doorcell[_k, _j] = _i
+
+
+def cell(x, y): return int(round((x - X0) / CELL)), int(round((y - Y0) / CELL))
+
+
+def _pit(i, j):
+    x, y, h = POOL; return abs(X0 + i * CELL - x) < h + .2 and abs(Y0 + j * CELL - y) < h + .2
+
+
+def free_cell(x, y, pool_open=False):
+    cx, cy = cell(x, y); best = None
+    for r in range(8):
+        for j in range(cy - r, cy + r + 1):
+            for i in range(cx - r, cx + r + 1):
+                if 0 <= i < GX and 0 <= j < GY and GRID[j][i] and not (pool_open and _pit(i, j)):
+                    d = (X0 + i * CELL - x) ** 2 + (Y0 + j * CELL - y) ** 2
+                    if best is None or d < best[0]: best = d, (i, j)
+        if best: return best[1]
+    return cx, cy
+
+
+def path(ax, ay, bx, by, doors, door_cost=4.0, pool_open=False):
+    """A* over the deck. Returns [(x, y, door or None)], and the length in metres."""
+    s, g = free_cell(ax, ay, pool_open), free_cell(bx, by, pool_open)
+    q = [(0, 0.0, s, None)]; came = {}; cost = {s: 0.0}
+    while q:
+        _, c, n, p = heapq.heappop(q)
+        if n in came: continue
+        came[n] = p
+        if n == g: break
+        for dx, dy, w in ((1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)):
+            i, j = n[0] + dx, n[1] + dy
+            if not (0 <= i < GX and 0 <= j < GY and GRID[j][i]) or (i, j) in came: continue
+            if dx and dy and not (GRID[n[1]][i] and GRID[j][n[0]]): continue
+            if pool_open and _pit(i, j): continue
+            d = _doorcell.get((i, j)); k = c + w * CELL
+            if d is not None and doors[d] < .6 and _doorcell.get(n) != d: k += door_cost
+            if k < cost.get((i, j), 1e9):
+                cost[i, j] = k
+                heapq.heappush(q, (k + math.hypot(i - g[0], j - g[1]) * CELL, k, (i, j), n))
+    if g not in came: return [], 1e9
+    out = []; n = g
+    while n is not None: out.append((X0 + n[0] * CELL, Y0 + n[1] * CELL, _doorcell.get(n))); n = came[n]
+    return out[::-1], cost[g]
+
+
+def room_route(a, b, doors):
+    """Doors a sound passes between two rooms: (list of door numbers, how many are shut)."""
+    if a == b: return [], 0
+    if a == OUTSIDE or b == OUTSIDE: return None, 1
+    best = {a: (0, [], 0)}; q = [(0, a)]
+    while q:
+        c, r = heapq.heappop(q)
+        if r == b: break
+        if c > best[r][0]: continue
+        for i, d in enumerate(DOORS):
+            if r not in d[3:5]: continue
+            n = d[4] if d[3] == r else d[3]; shut = doors[i] < .35
+            k = c + (3 if shut else 1)
+            if n not in best or k < best[n][0]: best[n] = k, best[r][1] + [i], best[r][2] + shut; heapq.heappush(q, (k, n))
+    return (best[b][1], best[b][2]) if b in best else (None, 1)
+
+
+def clock(t):
+    m = int(max(0, min(t / NIGHT_LEN, 1)) * 360)
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+TIPS = [
+    "Sound carries. Walk when you can. Crouch when you must.",
+    "The generator fills the battery. It is also the loudest thing on the boat.",
+    "A closed door will not stop it. It will tell you where it is.",
+    "Shut the moon pool when you finish drilling.",
+    "If the scrubber filter is black, so is your future. Change it.",
+    "Lockers are safe. The same locker twice is less safe.",
+    "Water on the floor that you did not spill is worth thinking about.",
+    "Flares burn for twenty seconds. Spend them walking away from it.",
+    "Hold your light on it and it will hesitate. It will also remember.",
+    "Someone should always be watching the cameras.",
+    "Dead crew can still tap on the camera speakers. Listen for them.",
+    "If the intercom says something your crew would not say, do not answer.",
+    "Count the drips.",
+    "Current through the hull hurts anything that is holding on to it.",
+]
