@@ -4,8 +4,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); sys.path.
 from panda3d.core import loadPrcFileData, Filename
 W, H = map(int, os.environ.get("BALLAST_SIZE", "960x540").split("x"))
 loadPrcFileData("", f"window-type offscreen\nwin-size {W} {H}\nsync-video 0\ntextures-power-2 none\naudio-library-name {'p3openal_audio' if '--sound' in sys.argv else 'null'}\naudio-num-channels 192\nnotify-level-display error\nnotify-level-glgsg warning\nnotify-level-audio error\ntext-minfilter linear_mipmap_linear")
+from game import shared as S; S.PORT = 47990          # not the port of the real game, which may be open at the same time
 from game.client import Game
-from game import shared as S, netcode, monster as M
+from game import netcode, monster as M
 class T:
     def __init__(self, out, **k):
         self.out = out; os.makedirs(out, exist_ok=True); t = time.time(); save = os.path.join(out, "save.json"); os.path.exists(save) and os.remove(save); self.g = Game("test", save, True, **k); self.g.save_settings = lambda: None; self.g.quit = lambda: None; print("loaded in %.1f s" % (time.time() - t)); self.ms = []

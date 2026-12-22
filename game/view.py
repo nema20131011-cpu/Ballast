@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """Everything that moves or changes in the boat: doors, lockers, screens, the arm, water, items, bodies, hands and lights."""
 import math
 import random
@@ -9,7 +9,7 @@ from panda3d.core import Camera, DepthOffsetAttrib, CardMaker, FontPool, LMatrix
 from . import monster as M
 from . import rig
 from . import shared as S
-from .gfx import CCTV, SHADOW
+from .gfx import CCTV, MAIN, SHADOW
 
 TEAM = [(.95, .42, .08), (.15, .50, .85), (.80, .75, .15), (.25, .70, .30), (.75, .18, .18), (.60, .35, .80)]
 DOOR_HANG = [  # hinge x, y, heading when shut, how far it swings
@@ -86,6 +86,7 @@ class View:
         for i, (x, y, f, _, k) in enumerate(S.HIDES):
             if k != "locker": continue
             b = min((q for q in S.PROPS if q[5].startswith("locker")), key=lambda q: abs((q[0] + q[2]) / 2 - x) + abs((q[1] + q[3]) / 2 - y)); face = 1 if f < 0 else -1; w = b[3] - b[1] - .05; p = g.part("locker"); p.setPos(b[2] if face > 0 else b[0], b[1] + .025 if face > 0 else b[3] - .025, .05); p.setSx(w / .96); self.lockers[i] = (p, 90 * face); self.open[i] = 0.0; self.set_locker(i)
+        self.inn = -1; self.slats = g.part("slats"); self.slats.hide(); self.slats.hide(CCTV);          # the door as you see it from the inside, only for the one who hides there
         self.cover = []
         for s in (0, 180):
             a = d.attachNewNode("c"); a.setPos(0, 11.4, .175); a.setH(s); h = a.attachNewNode("h"); h.setX(.92); c = g.part("cover", h); c.setX(-.92); self.cover.append(h)
@@ -123,16 +124,29 @@ class View:
     # ------------------------------------------------------------------------------ pieces
     def set_locker(self, i): p, h = self.lockers[i]; p.setH(h - 105 * self.open[i])
 
-    def upload_fall(self): self.fall_t.setRamImage(PTA_uchar(self.fall[::-1].tobytes()))
+    def inside(self, i):
+        """You are in locker i (or in none, -1): its door has real slats now. The security cameras still see the closed door."""
+        if i != self.inn:
+            self.inn = i; self.slats.hide()
+            for k, (p, _) in self.lockers.items(): p.hide(MAIN | SHADOW) if k == i else p.show(MAIN | SHADOW)
+            if i in self.lockers: self.slats.show()
+        if i in self.lockers: p = self.lockers[i][0]; self.slats.setPosHprScale(p.getPos(), p.getHpr(), p.getScale()); k = .035 + .15 * self.level[S.room_at(*S.HIDES[i][3])]; self.slats.setShaderInput("boost", (k, k * .96, k * .84, 1))          # light that bounces around in the locker
+
+    def upload_fall(self, freq=None):
+        a = self.fall
+        if freq is not None:                                              # the line you move with W and S
+            a = a.copy(); x = freq * 126; i = int(x); r = np.arange(96) % 6 < 4
+            for c, k in ((i, 1 - (x - i)), (i + 1, x - i)): a[r, c, :3] = np.maximum(a[r, c, :3], (np.array([190, 215, 222]) * k).astype(np.uint8))
+        self.fall_t.setRamImage(PTA_uchar(a[::-1].tobytes()))
 
     def waterfall(self, dt, contacts, bearing, width, freq=None, power=True):
         """One new line of the hydrophone picture: noise, and a bright trace for everything in that direction."""
         self.fall_dt += dt
-        if self.fall_dt < .06: return
+        if self.fall_dt < .06: return self.upload_fall(freq) if freq is not None else None
         self.fall_dt = 0; x = np.linspace(0, 1, 128); v = np.random.default_rng().random(128) ** 5 * .15 + .02
         for c in contacts: d = abs((c["b"] - bearing + 180) % 360 - 180); s = math.exp(-(d / (width * 1.7)) ** 2); v += s * np.exp(-((x - c["f"] - .006 * math.sin(self.t * 1.7 + c["f"] * 40)) / .012) ** 2) * (.6 + .4 * math.sin(self.t * 5 + c["f"] * 90))
         if not power: v *= 0
-        v = np.clip(v, 0, 1); self.fall[1:] = self.fall[:-1]; self.fall[0, :, 0] = v * 170; self.fall[0, :, 1] = v ** .8 * 250; self.fall[0, :, 2] = v * 70; self.fall[0, :, 3] = 255; self.upload_fall()          # BGRA
+        v = np.clip(v, 0, 1); self.fall[1:] = self.fall[:-1]; self.fall[0, :, 0] = v * 170; self.fall[0, :, 1] = v ** .8 * 250; self.fall[0, :, 2] = v * 70; self.fall[0, :, 3] = 255; self.upload_fall(freq)          # BGRA
 
     def new_item(self, it):
         g = self.g; k = it["k"]; n = g.dyn.attachNewNode("item")
@@ -188,7 +202,7 @@ class View:
         # doors, with a jolt when something hits them
         for i, (n, h, sw) in enumerate(self.doors): self.door[i] = smooth(self.door[i], st.door[i], 7 if st.door[i] < .5 else 9, dt); self.kick[i] = max(0, self.kick[i] - dt * 3.2); k = self.door[i]; n.setH(h + sw * (k + .05 * math.sin(k * 9) * (1 - k)) + math.sin(t * 46) * 2.2 * self.kick[i])
         used = {p.hide for p in st.players.values() if p.hide >= 0}
-        for i in self.lockers: tg = st.locker.get(i, 0) if st.locker.get(i, 0) > 0 else (.06 if i in used else 0); self.open[i] = smooth(self.open[i], min(1, tg), 7, dt); self.set_locker(i)
+        for i in self.lockers: tg = st.locker.get(i, 0) if st.locker.get(i, 0) > 0 else (.06 if i in used and i != me.hide else 0); self.open[i] = smooth(self.open[i], min(1, tg), 7, dt); self.set_locker(i)
         for i in list(st.locker): st.locker[i] -= dt * .8; st.locker[i] <= 0 and st.locker.pop(i)
         bang = math.sin(t * 50) * 4 * st.coverbang; st.coverbang = max(0, st.coverbang - dt * 3); k = rig.ease(st.pool); [h.setR(-(102 * k) - max(0, bang)) for h in self.cover]
         self.leverv = smooth(self.leverv, 1.0 if env.get("asc") is not None else 0.0, 5, dt); self.lever.setP(14 + 112 * self.leverv)
@@ -277,4 +291,5 @@ class View:
         for i in list(self.items): self.items.pop(i).removeNode()
         for i in list(self.spec): self.spec.pop(i).removeNode()
         for b in self.crew.values(): b.torch.removeNode(); b.remove()
+        self.inside(-1)
         self.crew = {}; self.ten.show(False); self.arm = [0.0, 20.0, .6, 0.0, 0]

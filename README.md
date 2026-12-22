@@ -28,7 +28,7 @@ Every night the boat sinks into a deeper cave. The company wants a number of **s
 
 - **Claw arm** (sampling bay): grab things from the sea floor. Every specimen needs its own grip strength.
 - **Core drill** (sampling bay): drill rock through the open moon pool. It is loud, and the pool is an open door.
-- **Hydrophone** (listening room): find a signal by bearing and frequency, and hold it until the tape is full.
+- **Hydrophone** (listening room): turn to a green mark on the compass, move the frequency onto its mark, and stay on it until the tape is full. A half-full tape keeps what it has.
 - Carry specimens and cores to the freezer and tapes to the archive. Both are in the lab.
 - When you have enough, pull the ballast lever in the control room and stay alive for 40 seconds.
 

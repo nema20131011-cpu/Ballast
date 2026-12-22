@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """The Tenant. Runs only on the host. It lives outside, comes in, learns, and leaves when it is hurt or bored."""
 import math
 import random

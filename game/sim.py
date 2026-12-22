@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -426,7 +426,7 @@ class World:
         # the cave
         self.spec_t += dt
         if self.spec_t > 45 and len(self.spec) < 6: self.spec_t = 0; self.new_spec(); self.emit(dict(k="spec", spec=self.spec))
-        for c in self.contacts.values(): c["b"] = (c["b"] + c["d"] * dt * .4) % 360
+        for c in self.contacts.values(): c["b"] = (c["b"] + c["d"] * dt * min(.4, .10 + .03 * self.night)) % 360
         ten = [k for k, c in self.contacts.items() if c["s"] == "tenant"]
         if self.m.state == "out" and self.time > 100 and (self.night >= 2 or self.time > 240):
             if ten: self.contacts[ten[0]]["b"] = bearing(self.m.x, self.m.y - 3) % 360

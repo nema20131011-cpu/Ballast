@@ -400,6 +400,17 @@ def p_locker(m):
     m.box(w - .11, -.04, .88, w - .06, -.01, 1.04, BARE, (.6, .6, .58), .006)
 
 
+def p_slats(m):
+    """The same locker door for whoever hides behind it: with a real opening and real slats. Seen from +y."""
+    w, h = .96, 1.80; a, b, z0, z1 = .13, .83, 1.185, 1.635; c = tuple(np.array(OLIVE) * .8)
+    m.box(0, -.012, 0, w, .012, z0, PAINT, c, .004); m.box(0, -.012, z1, w, .012, h, PAINT, c, .004); m.box(0, -.012, z0, a, .012, z1, PAINT, c, .004); m.box(b, -.012, z0, w, .012, z1, PAINT, c, .004)
+    for z in np.arange(z0 + .025, z1, .050): m.at((a + b) / 2, 0, z, rx=-32); m.box(-(b - a) / 2 - .004, -.018, -.0022, (b - a) / 2 + .004, .018, .0022, PAINT, OLIVE, .0012); m.box(-(b - a) / 2 - .004, .015, -.0022, (b - a) / 2 + .004, .019, .0042, BARE, (.62, .62, .58), .0014); m.__exit__()
+    for x0, x1, y0, y1 in ((a - .022, a, z0 - .022, z1 + .022), (b, b + .022, z0 - .022, z1 + .022), (a, b, z0 - .022, z0), (a, b, z1, z1 + .022)): m.box(x0, .010, y0, x1, .020, y1, BARE, (.40, .40, .37), .003)      # the frame, riveted on from the inside
+    for z in np.linspace(z0, z1, 5): [m.rivet([x, .020, z], [0, 1, 0], .0055) for x in (a - .011, b + .011)]
+    for x in np.linspace(a + .06, b - .06, 5): [m.rivet([x, .020, z], [0, 1, 0], .0055) for z in (z0 - .011, z1 + .011)]
+    m.cyl([w - .055, .030, .06], [w - .055, .030, h - .06], .007, BARE, (.55, .55, .52), 10); m.box(w - .095, .012, .90, w - .025, .042, 1.02, BARE, (.5, .5, .47), .005)
+
+
 def p_cover(m):
     h = S.POOL[2]; m.box(0, -h - .06, 0, h + .07, h + .06, .05, STEEL, (.8, .82, .8), .01); m.box(0, -h - .06, .05, .10, h + .06, .062, HAZARD, (1, 1, 1), .004)
     for y in (-.5, 0, .5): m.box(.14, y - .03, .05, h, y + .03, .085, STEEL, GREY, .008)

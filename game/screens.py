@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """The pages outside the night itself: menu, joining, lobby, settings, descent, result. Plain words on black, left aligned."""
 import math
 import random
@@ -102,7 +102,7 @@ class Screens:
             y -= .13; ad = netcode.my_addresses(); self.text("Friends join with this address", self.x, y, .054, BONE, "bold")
             for ip, w in ad[:3]: y -= .072; self.button(ip, self.x, y, lambda ip=ip: self.copy(ip), .058); self.text(w, self.x + .42, y, .044, DIM)
             if not any(w.startswith("Radmin") for _, w in ad): y -= .068; self.text("Radmin VPN is not connected on this PC.", self.x, y, .044, RED)
-            self.text("Click an address to copy it. If a friend cannot connect, allow\nPython through Windows Firewall, on public networks too.", self.x, y - .068, .046, DIM)
+            self.text("Click an address to copy it. If a friend cannot connect, allow\nBallast or Python in Windows Firewall, on public networks too.", self.x, y - .068, .046, DIM)
         if s.me == first: self.button("Descend", self.x, -.88, lambda: g.send(dict(k="start")), .080)
         else: self.text(f"Waiting for {s.players[first].name if first in s.players else 'the host'} to start", self.x, -.88, .054, DIM)
         self.button("Leave", self.x + (.42 if s.me == first else .95), -.88, g.leave, .060); x = .26; r = self.ar - .20; self.text("Refit", x, .76, .070, BONE, "bold"); self.text(f"{s.money} to spend", r, .76, .054, GREEN if s.money else DIM, align=RIGHT); y = .63

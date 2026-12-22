@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
 import gc
@@ -9,7 +9,7 @@ import random
 import time
 
 from direct.showbase.ShowBase import ShowBase
-from panda3d.core import ClockObject, KeyboardButton, LMatrix4f, LVector3f as V, ModifierButtons, MouseButton, WindowProperties
+from panda3d.core import ClockObject, KeyboardButton, LMatrix4f, LVector3f as V, ModifierButtons, MouseButton, Point2, Point3, WindowProperties
 
 from . import monster as M
 from . import netcode, rig
@@ -38,6 +38,7 @@ class State:
     """The client's copy of the world."""
     def __init__(self): self.players = {}; self.me = None; self.phase = "menu"; self.demo = False; self.night = 1; self.money = 0; self.up = {}; self.need = (2, 1); self.result = None; self.wipe()
     def wipe(self):
+        self.tape = {}; self.tuned = None        # how much of each signal is already recorded, and where the hydrophone was left
         self.env = dict(t=0, b=80, cap=100, br=[1] * 7, o2=100, fi=100, hu=100, w=[0] * 7, fl=True, got=[0, 0], need=[2, 1], st={}, busy={}, cb={}); self.door = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0]; self.pool = 0.0; self.mon = None; self.mbuf = collections.deque(maxlen=12); self.locker = {}; self.coverbang = 0.0; self.leaks = {}; self.flares = []; self.items = {}; self.spec = {}; self.contacts = {}; self.port = 0; self.arm_light = False; self.jaw = 0; self.glitch = 0.0; self.listening = False; self.arm_cmd = None; self.ht = 0.0; self.tunnel = 0.0; self.crew_step = None
     def on_crew_step(self, p): return lambda key, pos: self.crew_step and self.crew_step(p, pos)
 
@@ -577,11 +578,13 @@ class Game(ShowBase):
         elif isinstance(self.job, (work.Sonar, work.Drill)):
             tx = (-1.80, 3.74, 1.30, 90, -10) if isinstance(self.job, work.Sonar) else (1.85, 9.55, 1.55, -34 + 95, -30); k = rig.ease(self.job.t / .5); me.h += ((tx[3] - me.h + 180) % 360 - 180) * min(1, dt * 7); me.p = smooth(me.p, tx[4], 7, dt); q = (rig.lerp(me.x, tx[0], k), rig.lerp(me.y, tx[1], k), rig.lerp(me.eye, tx[2], k), me.h + sh[0] * 2, me.p + sh[1] * 2, sh[2] * 2); fov = 64 if isinstance(self.job, work.Sonar) else self.fov
         elif me.hide >= 0:
-            x, y, f, _, k = S.HIDES[me.hide]; a = math.radians(f); o = .20 if k == "locker" else .34; q = (x - math.sin(a) * o, y + math.cos(a) * o, 1.46 if k == "locker" else .30, f + me.lh, me.lp, .4 * math.sin(t * 1.4)); post["room"] = S.room_at(*S.HIDES[me.hide][3]); fov = 66
+            x, y, f, _, k = S.HIDES[me.hide]; a = math.radians(f); o = .34
+            if k == "locker":                                         # the eyes are in front of the neck, so turning your head moves them along the slats
+                n = self.view.lockers[me.hide][0]; o = abs(n.getX() - x) - .34; b = math.radians(f + me.lh); q = (x - math.sin(a) * o - math.sin(b) * .08, y + math.cos(a) * o + math.cos(b) * .08, 1.46 + .08 * math.sin(math.radians(me.lp)) + (0 if me.breath else .005 * math.sin(t * 1.7)), f + me.lh, me.lp, .4 * math.sin(t * 1.4))
+            else: q = (x - math.sin(a) * o, y + math.cos(a) * o, .30, f + me.lh, me.lp, .4 * math.sin(t * 1.4))
+            post["room"] = S.room_at(*S.HIDES[me.hide][3]); fov = 66
         if q is None: b = me.bob; k = min(1, math.hypot(me.vx, me.vy) / 2) * (1 + .5 * me.run); r = math.radians(me.h); side = math.sin(b * .5) * .022 * k; st = (me.vx * math.cos(r) + me.vy * math.sin(r)); q = (me.x + math.cos(r) * side, me.y + math.sin(r) * side, me.eye - abs(math.sin(b * .5)) * .045 * k + .022 * k - .05 * me.dip * me.run + .004 * math.sin(t * 1.6), me.h + sh[0] * 3, me.p + sh[1] * 3 + .35 * math.sin(b) * k + .15 * math.sin(t * 1.3), me.roll + st * .45 + sh[2] * 4 + .35 * math.sin(b * .5) * k)
-        self.cam.setPosHpr(self.render, *q); self.eye = q[:3]; self.camLens.setFov(2 * math.degrees(math.atan(math.tan(math.radians(fov / 2)) * min(1.0, 1.0)))) if abs(self.camLens.getHfov() - fov) > .02 else None; lk = self.view.lockers
-        for i, (n, _) in lk.items(): n.hide() if i == me.hide and not me.dead else n.show()
-        self.slats.show() if me.hide in lk and not me.dead else self.slats.hide()
+        self.cam.setPosHpr(self.render, *q); self.eye = q[:3]; self.camLens.setFov(2 * math.degrees(math.atan(math.tan(math.radians(fov / 2)) * min(1.0, 1.0)))) if abs(self.camLens.getHfov() - fov) > .02 else None; self.view.inside(-1 if me.dead else me.hide)
 
     def sounds(self, dt, room, mon, vis, sees, depth):
         A, s, e, me = self.audio, self.st, self.st.env, self.me; L = A.loop; arm = isinstance(self.job, work.Arm); ear, hd, rm = self.eye, me.h, room
@@ -611,9 +614,8 @@ class Game(ShowBase):
 
     # ------------------------------------------------------------------------------ head-up display
     def make_hud(self):
-        self.hud = self.ui.top.attachNewNode("hud"); self.talk = self.ui.top.attachNewNode("talk"); u, H = self.ui, self.hud; self.notes = []; self.lines = []; L = lambda *a: Label(u, *a, strip=True); self.slats = H.attachNewNode("slats"); y = 1.0
-        for y0, y1 in ((-1, -.62), (-.46, -.34), (-.18, -.06), (.10, .22), (.38, .50), (.66, 1.0)): Rect(u, -3, y0, 3, y1, (0, 0, 0, .985), self.slats)
-        self.slats.hide(); self.dot = Rect(u, -.0025, -.0025, .0025, .0025, (.87, .84, .76, .55), H); self.prompt = L("", 0, -.22, .052, BONE, "text", CENTER, H); self.clock = L("", 0, .90, .060, BONE, "bold", LEFT, H); self.goal = L("", 0, .83, .046, BONE, "text", LEFT, H); self.warn = L("", 0, .90, .046, RED, "text", RIGHT, H, 1.0); self.carry = L("", 0, -.92, .046, BONE, "text", RIGHT, H); self.torchl = L("", 0, -.85, .046, BONE, "text", RIGHT, H); self.stamb = Rect(u, 0, 0, 0, 0, (.87, .84, .76, .6), H); self.watch = L("", 0, -.86, .046, BONE, "text", CENTER, H); self.camn = L("", 0, .82, .060, BONE, "bold", CENTER, H); H.hide()
+        self.hud = self.ui.top.attachNewNode("hud"); self.talk = self.ui.top.attachNewNode("talk"); u, H = self.ui, self.hud; self.notes = []; self.lines = []; self.tags = {}; L = lambda *a: Label(u, *a, strip=True); y = 1.0
+        self.dot = Rect(u, -.0025, -.0025, .0025, .0025, (.87, .84, .76, .55), H); self.prompt = L("", 0, -.22, .052, BONE, "text", CENTER, H); self.clock = L("", 0, .90, .060, BONE, "bold", LEFT, H); self.goal = L("", 0, .83, .046, BONE, "text", LEFT, H); self.warn = L("", 0, .90, .046, RED, "text", RIGHT, H, 1.0); self.carry = L("", 0, -.92, .046, BONE, "text", RIGHT, H); self.torchl = L("", 0, -.85, .046, BONE, "text", RIGHT, H); self.stamb = Rect(u, 0, 0, 0, 0, (.87, .84, .76, .6), H); self.watch = L("", 0, -.86, .046, BONE, "text", CENTER, H); self.camn = L("", 0, .82, .060, BONE, "bold", CENTER, H); H.hide()
 
     def objective(self):
         """What to do next, in one line."""
@@ -626,8 +628,27 @@ class Game(ShowBase):
         if b: return f"Make {b} more recording{'s' * (b > 1)} on the hydrophone in the listening room"
         return "Pull the ballast lever in the control room when you want to leave"
 
+    def name_tags(self, dt):
+        """The names above the others, only for those you could see from here."""
+        st = self.st; cam = self.cam.getPos(self.render); spec = self.spectating(); ar = self.getAspectRatio(); far = 19 if spec else 13; on = not isinstance(self.job, work.Arm) and (spec or not self.me.dead)
+        for i in [i for i in self.tags if i not in st.players]: self.tags.pop(i)[0].remove()
+        for p in st.players.values():
+            b = self.view.crew.get(p.id)
+            if p.id == st.me or b is None: continue
+            t = self.tags.get(p.id)
+            if t is None: t = self.tags[p.id] = [Label(self.ui, p.name, 0, 0, .054, BONE, "bold", CENTER, self.hud, strip=True), 0.0]
+            q = b.world("head", V(0, 0, .27)); d = (q - cam).length(); at = Point2(); see = on and p.alive and p.hide < 0 and d < far and self.camLens.project(self.cam.getRelativePoint(self.render, Point3(q)), at) and S.sees(cam.x, cam.y, p.x, p.y, self.view.door)
+            t[1] = smooth(t[1], 1.0 if see else 0.0, 14, dt); t[0].alpha(t[1] if d < far - 3 else t[1] * clamp((far - d) / 3))
+            if see:
+                x, y = at.x / 2, at.y / 2
+                if spec:                                                  # the picture of a security camera is bent, so bend the place too
+                    u, v = x, y
+                    for _ in range(4): k = .93 + (x * x + y * y) * .26; x, y = u / k, v / k
+                k = .054 * clamp(4.5 / max(d, .1), .76, 1.0); t[0].np.setScale(k); t[0].np.setPos(x * 2 * ar, 0, min(.93, y * 2))
+
     def hud_update(self, dt, p, hp, room):
         (self.hud.hide if self.paused else self.hud.show)()
+        self.name_tags(dt)
         s, me, e = self.st, self.me, self.st.env; ar = self.getAspectRatio(); x = -ar + .08; spec = self.spectating(); live = not me.dead
         self.clock.np.setX(x); self.goal.np.setX(x); self.warn.np.setX(-x); self.carry.np.setX(-x); self.torchl.np.setX(-x); self.clock.set(S.clock(e.get("t", 0))); self.goal.set(self.objective() if live else "")
         w = []; pc = 100 * e.get("b", 0) / max(1, e.get("cap", 100))
@@ -641,7 +662,7 @@ class Game(ShowBase):
         if self.target: pr = ("E   " if not self.target[1].startswith("Your hands") else "") + self.target[1]
         elif me.charge > 0: pr = f"Charging {me.battery * 100:.0f}%"
         elif live and me.hide >= 0: pr = "You have to breathe" if me.gasp > 0 else "Holding your breath" if me.breath else "Hold Space to hold your breath. E to get out"
-        self.prompt.set(pr); (self.dot.np.show if live and not busy else self.dot.np.hide)()
+        self.prompt.set(pr); self.prompt.np.setZ(-.80 if me.hide >= 0 else -.22); (self.dot.np.show if live and not busy else self.dot.np.hide)()
         q = []
         if p and live:
             if p.flares: q.append(f"{p.flares} flare{'s' * (p.flares > 1)}")

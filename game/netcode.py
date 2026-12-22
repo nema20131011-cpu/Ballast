@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """Networking. TCP for things that must arrive, UDP for positions (with TCP as the fallback).
 Messages are plain JSON: nothing that arrives from the network is ever run as code."""
 import json
@@ -181,7 +181,7 @@ class Client:
         try:
             self.s = socket.create_connection(self.addr, timeout=6)
         except OSError as e:
-            self.error = "Nobody answered at that address. Check that the host has opened a boat, that you are both in the same Radmin network, and that Windows Firewall allows Python." if not isinstance(e, socket.gaierror) else "That is not a valid address."
+            self.error = "Nobody answered at that address. Check that the host has opened a boat, that you are both in the same Radmin network, and that Windows Firewall allows the game (Ballast or Python)." if not isinstance(e, socket.gaierror) else "That is not a valid address."
             return
         self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); self.s.settimeout(None)
         self.u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.u.connect(self.s.getpeername())

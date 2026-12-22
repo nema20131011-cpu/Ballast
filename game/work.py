@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """The jobs on board: claw arm, core drill, hydrophone, patching leaks, and tearing yourself loose."""
 import math
 import random
@@ -81,32 +81,44 @@ class Drill(Job):
 
 
 class Sonar(Job):
+    """Turn to a green mark on the compass, move the frequency onto its mark, listen. What is on a tape stays on it."""
     station = "sonar"
     def start(self):
-        g = self.g; self.b = random.uniform(0, 360); self.f = .5; self.lock = 0.0; self.cur = None; self.s = 0.0; self.names = {}; g.st.listening = True; self.vb = self.vf = 0.0; self.rect(-1.50, -.86, -.62, -.42, INK); self.rect(.62, -.86, 1.50, -.42, INK)
-        self.label("Bearing", -1.46, -.50, .046, DIM); self.bl = self.label("", -.66, -.50, .056, GREEN, "text", RIGHT); self.ring = Ring(self.ui, -1.22, -.68, .13, self.np); self.ring.arc("o", 0, 360, 1, LINE, 2); [self.ring.hand(f"t{a}", a, .86, 1, LINE, 2) for a in range(0, 360, 30)]
-        self.label("Frequency", -1.00, -.62, .044, DIM); self.rect(-1.0, -.68, -.66, -.674, LINE); self.fp = self.rect(-1.0, -.70, -.99, -.655, GREEN); self.label("Signal", .66, -.50, .046, DIM); self.sl = self.label("", 1.46, -.50, .05, GREEN, "text", RIGHT); self.bars = [self.rect(.66 + i * .040, -.62, .69 + i * .040, -.56, (1, 1, 1, .08)) for i in range(20)]
-        self.tl = self.label("Tape", .66, -.72, .046, DIM); self.rect(.66, -.79, 1.46, -.77, (1, 1, 1, .10)); self.tf = self.rect(.66, -.79, .66, -.77, BONE); self.msg = self.label("", 0, .78, .055, BONE, "bold", CENTER); self.sub = self.label("", 0, .71, .046, DIM, "text", CENTER); self.keys("A and D turn the hydrophone, W and S change frequency, Shift is for fine tuning. It records while the signal is good. E to leave.")
+        g = self.g; self.b, self.f = g.st.tuned or (random.uniform(0, 360), .5); self.cur = None; self.s = 0.0; g.st.listening = True; self.vb = self.vf = 0.0; self.rect(-1.50, -.86, -.50, -.34, INK); self.rect(.62, -.86, 1.50, -.42, INK)
+        self.label("Bearing", -1.46, -.41, .046, DIM); self.bl = self.label("", -.97, -.41, .050, BONE, "text", RIGHT); self.ring = Ring(self.ui, -1.215, -.645, .155, self.np); self.ring.arc("o", 0, 360, 1, LINE, 2); [self.ring.hand(f"t{a}", a, .88, 1, LINE, 2) for a in range(0, 360, 30)]
+        self.label("Frequency", -.90, -.41, .046, DIM); self.rect(-.90, -.622, -.54, -.614, LINE); self.fz = self.rect(-.90, -.64, -.90, -.596, GREEN[:3] + (.75,)); self.fp = self.rect(-.90, -.675, -.894, -.561, BONE)
+        self.label("Signal", .66, -.50, .046, DIM); self.sl = self.label("", 1.46, -.50, .05, GREEN, "text", RIGHT); self.bars = [self.rect(.66 + i * .040, -.62, .69 + i * .040, -.56, (1, 1, 1, .08)) for i in range(20)]
+        self.tl = self.label("Tape", .66, -.72, .046, DIM); self.tp = self.label("", 1.46, -.72, .046, BONE, "text", RIGHT); self.rect(.66, -.79, 1.46, -.77, (1, 1, 1, .10)); self.tf = self.rect(.66, -.79, .66, -.77, BONE); self.msg = self.label("", 0, .78, .055, BONE, "bold", CENTER, strip=True); self.sub = self.label("", 0, .70, .046, BONE, "text", CENTER, strip=True)
+        self.keys("A and D turn the hydrophone, W and S change the frequency, Shift is for fine tuning. E to leave.")
 
     def update(self, dt):
-        g = self.g; self.t += dt; k = g.held_key; fine = .28 if k("shift") else 1.0; self.vb = smooth(self.vb, (k("d") - k("a")) * 62 * fine, 7, dt); self.vf = smooth(self.vf, (k("w") - k("s")) * .34 * fine, 7, dt); self.b = (self.b + self.vb * dt) % 360; self.f = clamp(self.f + self.vf * dt); w = 1 + .35 * g.st.up.get("filter", 0); best, bs = None, 0.0; cb = g.st.env.get("cb", {}); lst = []
-        for i, c in g.st.contacts.items():
-            tb = cb.get(str(i), c["b"]); c["b"] = c["b"] + ((tb - c["b"] + 180) % 360 - 180) * min(1, dt * 3); d = abs((c["b"] - self.b + 180) % 360 - 180); lst.append(dict(b=c["b"], f=c["f"])); fs = c["f"] + .035 * math.sin(self.t * .5 + float(i)); s = math.exp(-(d / (15 * w)) ** 2) * math.exp(-((self.f - fs) / (.060 * w)) ** 2); far = math.exp(-(d / (22 * w)) ** 2) * math.exp(-((self.f - fs) / (.16 * w)) ** 2)
-            if max(s, far * .3) > bs: bs, best = max(s, far * .3), i
-        self.s = smooth(self.s, bs, 5, dt); g.view.waterfall(dt, lst, self.b, 15 * w)
-        if best != self.cur and bs > .25: self.cur = best; self.lock = 0
-        rec = self.cur in g.st.contacts and best == self.cur and self.s > .60; c = g.st.contacts.get(self.cur)
-        if rec: self.lock += dt / 17
-        else: self.lock = max(0, self.lock - dt / 26)
+        g = self.g; st = g.st; self.t += dt; k = g.held_key; fine = .28 if k("shift") else 1.0; self.vb = smooth(self.vb, (k("d") - k("a")) * 62 * fine, 7, dt); self.vf = smooth(self.vf, (k("w") - k("s")) * .30 * fine, 7, dt); self.b = (self.b + self.vb * dt) % 360; self.f = clamp(self.f + self.vf * dt)
+        w = 1 + .35 * st.up.get("filter", 0); wb, wf = 20 * w, .085 * w; wob = min(.03, .006 + .003 * st.night); best, bs, near, nd, nf = None, 0.0, None, 999.0, 0.0; cb = st.env.get("cb", {}); lst = []
+        for i, c in st.contacts.items():
+            tb = cb.get(str(i), c["b"]); c["b"] = c["b"] + ((tb - c["b"] + 180) % 360 - 180) * min(1, dt * 3); d = abs((c["b"] - self.b + 180) % 360 - 180); fs = c["f"] + wob * math.sin(self.t * .5 + float(i)); lst.append(dict(b=c["b"], f=fs)); s = math.exp(-(d / wb) ** 2) * math.exp(-((self.f - fs) / wf) ** 2)
+            if s > bs: bs, best = s, i
+            if d < nd: near, nd, nf = i, d, fs
+            self.ring.arc(f"m{i}", c["b"] - 11, c["b"] + 11, 1.13, GREEN[:3] + (1.0 if d < wb else .6,), 7)
+        for q in [q for q in self.ring.parts if q[0] == "m" and q[1:] not in {str(i) for i in st.contacts}]: self.ring.parts.pop(q)[1].removeNode()
+        self.s = smooth(self.s, bs, 5, dt); g.view.waterfall(dt, lst, self.b, wb, self.f); self.cur = best if bs > .1 else self.cur if self.cur in st.contacts else None; c = st.contacts.get(self.cur); rec = c is not None and best == self.cur and self.s > .5
+        if rec: st.tape[self.cur] = st.tape.get(self.cur, 0.0) + dt / 14
+        show = near if nd < wb * 2 else self.cur; done = clamp(st.tape.get(show, 0.0))                  # every signal has its own tape, and it waits for you
         A = g.audio; A.loop("so_sea", "sea_loop", None, .50, 1, 8, 3); A.loop("so_static", "static_loop", None, .30 * (1 - self.s) ** 1.4 + .015, 1, 8, 6)
         if c: A.loop("so_sig", "sig_" + c["s"], None, .95 * self.s ** 1.3, 1, 8, 6)
         if rec: A.loop("so_tape", "tape_loop", None, .10)
-        self.bl.set(f"{self.b:03.0f}°"); self.ring.hand("h", self.b, 0, .95, GREEN, 4); self.fp.box(-1.0 + .335 * self.f, -.70, -.992 + .335 * self.f, -.655); n = int(self.s * 20 + .5); self.sl.set("Good" if self.s > .6 else "Weak" if self.s > .2 else "Noise", GREEN if self.s > .6 else BONE if self.s > .2 else DIM)
-        for i, b in enumerate(self.bars): b.col((GREEN if i >= 12 else BONE)[:3] + (.95,) if i < n else (1, 1, 1, .08))
-        self.tf.box(.66, -.79, .66 + .80 * clamp(self.lock), -.77); self.tl.set("Tape is recording" if rec else "Tape", GREEN if rec else DIM); self.msg.set((S.SIGNALS[c["s"]][0] if self.lock > .35 else "Something is out there") if c and self.s > .25 else ""); self.sub.set(S.SIGNALS[c["s"]][2] if c and self.lock > .6 else "")
-        if self.lock >= 1 and c: g.send(dict(k="tape", i=int(self.cur))); g.sfx("switch", None, .8); g.note("Recorded. The tape is on the desk. Take it to the archive in the lab."); g.st.contacts.pop(self.cur, None); self.cur = None; self.lock = 0
+        X = lambda v: -.90 + .36 * clamp(v); aim = near is not None and nd < wb * 2
+        self.bl.set(f"{self.b:03.0f}°"); self.ring.hand("h", self.b, 0, .95, BONE, 4); self.fp.box(X(self.f) - .003, -.675, X(self.f) + .003, -.561); self.fz.box(X(nf - wf * .8), -.64, X(nf + wf * .8) if aim else X(nf - wf * .8), -.596)
+        n = int(self.s * 20 + .5); self.sl.set("Good" if self.s > .5 else "Weak" if self.s > .15 else "Noise", GREEN if self.s > .5 else BONE if self.s > .15 else DIM)
+        for i, b in enumerate(self.bars): b.col((GREEN if i >= 10 else BONE)[:3] + (.95,) if i < n else (1, 1, 1, .08))
+        self.tf.box(.66, -.79, .66 + .80 * done, -.77); self.tl.set("Tape is recording" if rec else "Tape", GREEN if rec else DIM); self.tp.set(f"{done * 100:.0f}%" if done > 0 else "")
+        self.msg.set((S.SIGNALS[c["s"]][0] if st.tape.get(self.cur, 0) > .35 else "Something is out there") if rec else "")
+        if rec: self.sub.set(S.SIGNALS[c["s"]][2] if st.tape[self.cur] > .5 else "Stay on it until the tape is full.")
+        elif near is None: self.sub.set("Nothing out there right now.")
+        elif nd > wb * .8: self.sub.set("Turn to a green mark on the compass.")
+        else: self.sub.set(f"Now the frequency: {'up with W' if nf > self.f else 'down with S'}, onto the green mark.")
+        if c and st.tape.get(self.cur, 0) >= 1: g.send(dict(k="tape", i=int(self.cur))); g.sfx("switch", None, .8); g.note("Recorded. The tape is on the desk. Take it to the archive in the lab."); st.contacts.pop(self.cur, None); st.tape.pop(self.cur, None); self.cur = None
 
-    def close(self): self.g.st.listening = False; super().close()
+    def close(self): self.g.st.listening = False; self.g.st.tuned = (self.b, self.f); super().close()
 
 
 class Leak(Job):

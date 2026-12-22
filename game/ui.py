@@ -1,4 +1,4 @@
-# Ballast 1.0.0
+# Ballast 1.1.0
 """Plain user interface kit: words, thin lines, nothing else.
 Colours are the paint in the boat. Green only ever means good, red only ever means danger."""
 import ctypes
