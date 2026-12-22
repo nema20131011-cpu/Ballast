@@ -8,7 +8,7 @@
     {
       "path": "game/__init__.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/__init__.py",
-      "min_size_bytes": 20
+      "min_size_bytes": 46
     },
     {
       "path": "game/audio.py",
