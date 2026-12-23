@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """Everything that moves or changes in the boat: doors, lockers, screens, the arm, water, items, bodies, hands and lights."""
 import math
 import random
@@ -248,7 +248,10 @@ class View:
         bk = env.get("blk", -1); up = S.room_at(mon[0], mon[1]) if mon and mon[4] == M.RISE else -1; self.blk = [smooth(b, 1.0 if i in (bk, up) else 0.0, .9 if i in (bk, up) else .5, dt) for i, b in enumerate(getattr(self, "blk", [0.0] * 7))]
         for i, n in enumerate(self.water): z = self.fl[i]; (n.show(), n.setZ(z), n.setShaderInput("wat", (.8 + .9 * self.blk[i], 1 - .97 * self.blk[i], rig.lerp(min(.62, .15 + z * 1.6), .97, self.blk[i]), 0))) if z > .012 else n.hide()
         for i, s in st.leaks.items():
-            x, y, z, r = S.LEAKS[i]; sd = (-1 if x > 0 else 1, 0) if abs(x) > 3 else (0, 1 if y < 0 else -1); x, y = (x - .05 * -sd[0], y) if sd[0] else (x, y); k = 3 if self.r.random() < .5 + s else 1; g.emit(k * 2, (x, y, z), (sd[0] * 3.4 * (.5 + s), sd[1] * 3.4 * (.5 + s), .7), .012, .20, (.30, .36, .37, .40), .0075, .85, 0, 6.5, self.fl[r] if r < 7 else 0); self.steam(x + sd[0] * .15, y + sd[1] * .15, z, (sd[0] * .9, sd[1] * .9, 0), 1) if self.r.random() < .06 else None
+            x, y, z, r = S.LEAKS[i]; a = self.r.random() * 6.28
+            if abs(y - cp.y) > 14: continue                                                        # too far away to see, and there are only so many drops
+            if i >= S.CRACKS: y, z = y + .27 * math.cos(a), z + .27 * math.sin(a)                  # all around the steel cover
+            sd = (-1 if x > 0 else 1, 0) if abs(x) > 3 else (0, 1 if y < 0 else -1); x, y = (x - .05 * -sd[0], y) if sd[0] else (x, y); k = 3 if self.r.random() < .5 + s else 1; v = 3.4 * (.5 + min(1.1, s)); big = i >= S.CRACKS; g.emit(k * 2 if not big else 3 + int(4 * s), (x, y, z), (sd[0] * v, sd[1] * v, .7), .012 if not big else .03, .20 if not big else .55, (.30, .36, .37, .40) if not big else (.42, .52, .53, .55), .0075 if not big else .013, .85, 0, 6.5, self.fl[r] if r < 7 else 0); self.steam(x + sd[0] * .15, y + sd[1] * .15, z, (sd[0] * (2.2 if big else .9), sd[1] * .9, 0), 1) if self.r.random() < (.10 + .10 * s if big else .06) else None
         self.extras(dt, st, me, cam, night, room)
         # dust hangs in the air and shows up in the beam of a flashlight; outside it is marine snow
         self.dust += dt * (55 if room == 7 else 26)
@@ -260,7 +263,7 @@ class View:
             b = self.crew.get(p.id)
             if b is None: b = self.crew[p.id] = rig.Crew(g, TEAM[p.id % 6]); b.torch = g.part("torch"); b.on_step = st.on_crew_step(p)
             if not night: b.np.hide(); b.torch.hide(); continue
-            b.np.show(); b.np.show(SHADOW | CCTV); b.torch.show(); b.update(dt, p.x, p.y, p.h, p.p, p.f & 1, p.f & 2, p.item, p.f & 32, p.f & 16, 1.0 if p.f & 8 else 0.0); m = LMatrix4f(); rt = math.radians(p.p); d = V(-math.sin(math.radians(p.h)) * math.cos(rt), math.cos(math.radians(p.h)) * math.cos(rt), math.sin(rt)); w = b.world("handR", V(.02, .05, -.03)); b.torch.setPos(w.x, w.y, w.z); b.torch.lookAt(w.x + d.x, w.y + d.y, w.z + d.z)
+            b.np.show(); b.np.show(SHADOW | CCTV); b.torch.show(); b.update(dt, p.x, p.y, p.h, p.p, p.f & 1, p.f & 2, p.item, p.f & 32, p.f & 16, 1.0 if p.f & 8 else 0.0, self.afloat(p.x, p.y)); m = LMatrix4f(); rt = math.radians(p.p); d = V(-math.sin(math.radians(p.h)) * math.cos(rt), math.cos(math.radians(p.h)) * math.cos(rt), math.sin(rt)); w = b.world("handR", V(.02, .05, -.03)); b.torch.setPos(w.x, w.y, w.z); b.torch.lookAt(w.x + d.x, w.y + d.y, w.z + d.z)
             if p.f & 2 and p.f & 16 and p.hide < 0: q = V(w + d * .2); spots.append(dict(pos=tuple(q), dir=tuple(d), col=(11, 10.4, 9.0), room=min(6, S.room_at(p.x, p.y)), k=(q - cp).length()))
         for i in [i for i in self.crew if i not in st.players]: b = self.crew.pop(i); b.torch.removeNode(); b.remove()
         spots.sort(key=lambda s: s["k"]); T = self.ten
@@ -286,6 +289,11 @@ class View:
         # the drill pipe hangs over the moon pool
         busy = env.get("busy", {}); self.drill_on = smooth(self.drill_on, 1.0 if "drill" in busy else 0.0, 1.2, dt); self.drill += dt * 300 * self.drill_on; self.string.setPos(0, 11.4, 2.45 - 3.6 * rig.ease(self.drill_on) + .01 * math.sin(t * 40) * self.drill_on); self.string.setH(self.drill % 360)
         self.screens(dt, st, room, night)
+
+    def afloat(self, x, y):
+        """How far the water lifts somebody off the floor. Doorways are lower than the water can get, so everybody has to dive through them."""
+        r = min(6, S.room_at(x, y)); top = 1.76 if any(math.hypot(d[0] - x, d[1] - y) < .8 for d in S.DOORS) else S.ROOMS[r][4] - .15
+        return max(0.0, min(top, self.fl[r] + .13) - 1.62)
 
     def extras(self, dt, st, me, cam, night, room):
         """The things that come with later nights: rack, wedges, noise makers, gas and the motion tracker."""

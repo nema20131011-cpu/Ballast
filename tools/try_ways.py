@@ -24,7 +24,7 @@ if "b" in part:
 if "c" in part:                                                    # every window: the face behind the glass, halfway in, and standing in the room
     for i, q in enumerate(S.PORTHOLES):
         if len(sys.argv) > 3 and str(i) not in sys.argv[3]: continue
-        w, p = night(3); w.broken = [j for j in range(6) if j != i]; me.torch = True; me.battery = 1; sd = 1 if q[0] > 0 else -1; x, y = q[0] * 1.55, q[1] - .9; t.at(x, y, math.degrees(math.atan2(-(q[0] * 3.5 - x), q[1] - y)), -2); force(w, "window"); w.m.quiet = 9e9; R(1.5); t.shot(f"c{i}_a"); w.m.blows = 5; w.m.glare = 0
+        w, p = night(3); w.broken = [j for j in range(6) if j != i]; me.torch = True; me.battery = 1; sd = 1 if q[0] > 0 else -1; x, y = q[0] * 1.55, q[1] - .9; t.at(x, y, math.degrees(math.atan2(-(q[0] * 3.5 - x), q[1] - y)), -2); force(w, "window"); w.m.quiet = 9e9; R(1.5, lambda: setattr(w.m, "glare", 0)); t.shot(f"c{i}_a"); w.m.blows = 5; w.m.glare = 0
         w.broken = []; f = lambda: setattr(w.m, "glare", 0); n = 0
         while w.m.state == "window" and n < 90: R(.05, f); n += 1
         w.env_t = 0; R(1.75); p.hp = 100; t.shot(f"c{i}_b"); R(2.3); p.hp = 100; w.m.set(M.LOOK, "prowl"); w.m.path = []; w.m.dest = None; w.m.wait = 99; R(.3); t.shot(f"c{i}_c"); print(i, S.ROOM_NAMES[q[3]], "stands at %.2f %.2f" % (w.m.x, w.m.y), w.broken)

@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """The jobs on board: claw arm, core drill, hydrophone, water sampler, microscope, patching leaks, and tearing yourself loose."""
 import math
 import random
@@ -176,19 +176,26 @@ class Scope(Job):
 
 
 class Leak(Job):
-    def __init__(self, g, i): self.i = i; super().__init__(g)
-    def start(self): self.ring = Ring(self.ui, 0, 0, .20, self.np); self.ring.arc("o", 0, 360, 1, LINE, 3); self.a = 0.0; self.new(); self.keys("Click when the hand is in the green. E to let go."); self.label("Patch the leak", 0, .27, .05, BONE, "bold", CENTER); self.wait = 0.0
-    def new(self): self.c = (self.a + random.uniform(120, 260)) % 360; self.w = max(15, 25 - self.g.st.night); self.ring.arc("z", self.c - self.w, self.c + self.w, 1, GREEN, 9)
+    """Every good turn makes the crack smaller, a slip makes it bigger. A broken window takes many turns, and the green does not hold still."""
+    def __init__(self, g, i): self.i = i; self.win = i >= S.CRACKS; super().__init__(g)
+    def start(self):
+        self.ring = Ring(self.ui, 0, 0, .20, self.np); self.ring.arc("o", 0, 360, 1, LINE, 3); self.a = 0.0; self.wait = 0.0; self.top = S.WINDOW_FLOW if self.win else max(.4, self.g.st.leaks.get(self.i, 1)); self.new(); self.label("Seal the window" if self.win else "Patch the leak", 0, .27, .05, BONE, "bold", CENTER, strip=True)
+        self.rect(-.215, -.315, .215, -.27, INK); self.rect(-.20, -.30, .20, -.285, (1, 1, 1, .12)); self.f = self.rect(-.20, -.30, -.20, -.285, BONE); self.keys("Click when the hand is in the green. E to let go."); self.win and self.label("The water pushes back when you stop. Two people are faster.", 0, -.39, .046, BONE, "text", CENTER, strip=True)
+
+    def new(self): self.c = (self.a + random.uniform(120, 260)) % 360; self.w = S.hard("green", self.g.st.night) * (.85 if self.win else 1); self.d = random.choice((-1, 1)) * (38 if self.win else 0); self.zone()
+    def zone(self): self.ring.arc("z", self.c - self.w, self.c + self.w, 1, GREEN, 9)
 
     def update(self, dt):
-        self.t += dt; self.wait = max(0, self.wait - dt); self.a = (self.a + dt * (165 + 9 * self.g.st.night)) % 360; self.ring.hand("h", self.a, .72, 1.12, RED if self.wait > 0 else BONE, 5); x, y = S.LEAKS[self.i][:2]
+        self.t += dt; self.wait = max(0, self.wait - dt); self.a = (self.a + dt * S.hard("hand", self.g.st.night)) % 360; self.f.box(-.20, -.30, -.20 + .40 * clamp(1 - self.g.st.leaks.get(self.i, 0) / self.top), -.285)
+        if self.d: self.c = (self.c + self.d * dt) % 360; self.zone()
+        self.ring.hand("h", self.a, .72, 1.12, RED if self.wait > 0 else BONE, 5); x, y = S.LEAKS[self.i][:2]
         if self.i not in self.g.st.leaks or math.hypot(self.g.me.x - x, self.g.me.y - y) > 2.3: self.over = True
 
     def click(self):
         if self.wait > 0: return
         g = self.g; p = S.LEAKS[self.i][:3]
         if abs((self.a - self.c + 180) % 360 - 180) < self.w + 2: g.send(dict(k="leakfix", i=self.i)); g.sfx("wrench", p, 1.0); g.view.hands.reach = 1; self.new()
-        else: self.wait = .8; g.sfx("wrench", p, .7, .6); g.shake(.25); g.view.steam(p[0] * .95, p[1], p[2], (-p[0] * .5, 0, 0), 8)
+        else: g.send(dict(k="leakslip", i=self.i)); self.wait = .8; g.sfx("wrench", p, .7, .6); g.shake(.25); g.view.steam(p[0] * .95, p[1], p[2], (-p[0] * .5, 0, 0), 8)
 
 
 class Hatch(Job):

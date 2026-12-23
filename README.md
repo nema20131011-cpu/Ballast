@@ -32,7 +32,7 @@ Every night the boat sinks into a deeper cave. The company wants a number of **s
 - Carry specimens and cores to the freezer and tapes to the archive. Both are in the lab.
 - When you have enough, pull the ballast lever in the control room and stay alive for 40 seconds.
 
-Meanwhile the boat falls apart: leaks, tripped breakers, a battery that needs the noisy generator, an air scrubber that needs new filters.
+Meanwhile the boat falls apart: leaks that grow until you patch them, tripped breakers, a battery that needs the noisy generator, an air scrubber that needs new filters.
 
 ## New every night
 
@@ -49,7 +49,15 @@ If you survive, the next night brings something new. The descent tells you how i
 
 The creature learns new things as well.
 
-In the lobby the host can go back to any night you have reached, with **Previous** and **Next** beside the night's name. Your progress stays.
+In the lobby the host can go back to any night you have reached, with **Previous** and **Next** beside the night's name. Your progress stays, but the money and the upgrades are the ones you had when you first came to that night. On night 1 that is nothing.
+
+## Water
+
+- A leak grows until somebody patches it. A slip of the wrench makes it bigger.
+- A broken window is the worst leak there is. Sealing it takes long, and the water pushes back when you stop. Do it with two people.
+- Water runs through open doors. Shut them and it stays in one room.
+- The bilge pump in the engine room drains the whole boat, but slowly.
+- Rooms fill up almost to the ceiling. Deep water is cold, and in the end there is no air left.
 
 If you die, you are dead until the next night. You watch through the security cameras and can tap on their speakers to warn the others.
 

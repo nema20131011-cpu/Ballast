@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
 import gc
@@ -52,7 +52,7 @@ class Me:
 
 class Game(ShowBase):
     def __init__(self, title="Ballast", save=None, offscreen=False):
-        super().__init__(windowType="offscreen" if offscreen else None); self.title = title; self.savefile = save or os.path.join(HOME, "ballast_save.json"); self.setfile = os.path.join(HOME, "ballast_settings.json"); self.disableMouse(); self.setBackgroundColor(0, 0, 0); self.locked = False; self.offscreen = offscreen; self.cfg = dict(DEFAULTS); self.test_keys = set()
+        super().__init__(windowType="offscreen" if offscreen else None); self.title = title; self.sub = False; self.savefile = save or os.path.join(HOME, "ballast_save.json"); self.setfile = os.path.join(HOME, "ballast_settings.json"); self.disableMouse(); self.setBackgroundColor(0, 0, 0); self.locked = False; self.offscreen = offscreen; self.cfg = dict(DEFAULTS); self.test_keys = set()
         try:
             with open(self.setfile, encoding="utf8") as f: d = json.load(f); self.cfg.update({k: v for k, v in d.items() if k in DEFAULTS and type(v) in (type(DEFAULTS[k]), int, float, str, bool)})
         except (OSError, ValueError, AttributeError): pass
@@ -301,7 +301,7 @@ class Game(ShowBase):
         for i, q in enumerate(S.DOORS):
             wp = st.players.get(st.me); wp = wp and wp.wedges
             if room in q[3:5]: add(q[0], q[1], 1.15, "Close the door" if st.door[i] > .5 else "Pull out the wedge" if str(i) in e.get("wd", {}) else "Open the door" + (". X to wedge it" if wp else ""), lambda i=i: self.send(dict(k="door", i=i)), 1.9)
-        for i in st.leaks: x, y, z, r = S.LEAKS[i]; add(x * .95, y, z, "Patch the leak", lambda i=i: self.start_job(work.Leak(self, i)), 2.2, r, .12)
+        for i in st.leaks: x, y, z, r = S.LEAKS[i]; add(x * .95, y, z, "Patch the leak" if i < S.CRACKS else "Seal the window", lambda i=i: self.start_job(work.Leak(self, i)), 2.2, r, .12)
         if e.get("hw"): add(S.HATCH[0], S.HATCH[1], 2.05, "Hold the hatch shut", lambda: self.start_job(work.Hatch(self)), 1.6, S.CORRIDOR, .35)
         used = {p.hide for p in st.players.values()}
         for i, (x, y, _, q, k) in enumerate(S.HIDES):
@@ -366,7 +366,7 @@ class Game(ShowBase):
 
     def ev_bye(self, m): self.leave(True, str(m.get("why", "The host closed the boat."))[:200])
     def ev_note(self, m): (self.note if self.st.phase == "night" else self.screens.say)(m["t"])
-    def ev_env(self, m): self.st.env = m["e"]
+    def ev_env(self, m): s = self.st; s.env = m["e"]; lk = s.env.get("lk", {}); s.leaks = {i: lk.get(str(i), v) for i, v in s.leaks.items()}
     def ev_descent(self, m): s = self.st; self.audio.stop_all(); self.view.clear(); s.wipe(); self.fill(m); s.phase = "descent"; s.night = m["night"]; s.need = m["need"]; self.close_chat(); self.me.reset(); self.kill_t = self.dead_t = None; self.screens.descent()
 
     def ev_night(self, m): self.fill(m); self.st.phase = "night"; self.begin_night()
@@ -486,7 +486,7 @@ class Game(ShowBase):
         if n in (1, 4): self.near_note(p[0], p[1], 11, ("Something hammers on the window in the {}." if n == 1 else "The glass in the {} is about to break.").format(S.ROOM_NAMES[q[3]].lower()))
     def ev_winbreak(self, m):
         q = S.PORTHOLES[m["i"]]; p = (q[0] * 3.3, q[1], q[2]); self.sfx("burst", p, 1, .8, 34); self.sfx("jar", p, 1, .6, 30); self.sfx("jar", p, 1, 1.3, 30); self.sfx("splash", p, 1, .9, 24); self.shake(.7 if math.hypot(p[0] - self.me.x, p[1] - self.me.y) < 5 else .25); self.view.steam(p[0], p[1], p[2], (-q[0] * 1.6, 0, 0), 24)
-        self.g.emit(70, p, (-q[0] * 3.2, 0, .6), .10, 1.3, (.55, .70, .70, .55), .012, 1.1, 0, 8.0, .01); self.near_note(p[0], p[1], 30, f"The window in the {S.ROOM_NAMES[q[3]].lower()} broke.")
+        self.g.emit(70, p, (-q[0] * 3.2, 0, .6), .10, 1.3, (.55, .70, .70, .55), .012, 1.1, 0, 8.0, .01); self.near_note(p[0], p[1], 30, f"The window in the {S.ROOM_NAMES[q[3]].lower()} broke. Seal it, or shut the doors.")
         self.taskMgr.doMethodLater(3.2, lambda t: self.st.phase == "night" and self.sfx("door_break", p, .9, 1.25, 26) and None, "shutter")
     def ev_seep(self, m): q = S.ROOMS[m["r"]]; p = ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .2); self.sfx("groan", p, .8, .7, 16); self.near_note(p[0], p[1], 7, f"The water in the {S.ROOM_NAMES[m['r']].lower()} turns black.")
     def ev_rise(self, m): self.sfx("pool_exit", (m["x"], m["y"], .1), .8, .75, 15)
@@ -586,7 +586,7 @@ class Game(ShowBase):
     def night(self, dt, post):
         s, me, e = self.st, self.me, self.st.env; self.night_t += dt; self.interpolate(dt); p = s.players.get(s.me); hp = p.hp if p else 100; self.fade = min(1, self.fade + dt * .7); mon = s.mon; vis = mon and mon[4] != M.HIDDEN; self.near = math.hypot(mon[0] - me.x, mon[1] - me.y) if vis else 99.0; room = min(6, S.room_at(me.x, me.y)); self.hurt = max(0, self.hurt - dt * .45); self.trauma = max(0, self.trauma - dt * 1.3); depth = getattr(self.view, "fl", [0] * 7)[room]
         for q in s.players.values(): q.alive = bool(q.f & 16) if q.buf else q.alive
-        dx, dy = self.look(); free = self.free() and me.hide < 0 and not self.job; s.cur[0] = max(0.0, s.cur[0] - dt); gas = room in e.get("gas", []) and not me.dead; self.g.haze = smooth(self.g.haze, .13 if gas else .019, 2, dt)
+        dx, dy = self.look(); free = self.free() and me.hide < 0 and not self.job; s.cur[0] = max(0.0, s.cur[0] - dt); gas = room in e.get("gas", []) and not me.dead; self.g.haze = smooth(self.g.haze, .13 if gas else .045 if self.sub else .019, 9 if self.sub or self.g.haze < .05 else 2, dt)
         for f in s.lures: f["t"] -= dt; f["a"] = min(1.0, f["a"] + dt / .55)
         s.lures = [f for f in s.lures if f["t"] > 0]; self.track(dt, mon if vis else None)
         # ---- moving
@@ -652,7 +652,7 @@ class Game(ShowBase):
         self.sfx("contact" if close < 99 else "click", None, .55 if close < 99 else .25, 1.9 - close * .05 if close < 99 else 1.8); self.send(dict(k="beep"))
 
     def camera_night(self, dt, post, mon, vis):
-        s, me = self.st, self.me; t = self.t; me.eye = smooth(me.eye, 1.02 if me.crouch else 1.62, 9, dt); me.roll = smooth(me.roll, 0, 4, dt); fov = self.fov + 5 * me.run; amp = self.trauma ** 2 * (1 if self.cfg["shake"] else .25); sh = [amp * math.sin(t * f + o) for f, o in ((37, 0), (43, 2), (31, 4))]; self.g.nv = 0.0; q = None
+        s, me = self.st, self.me; t = self.t; room = min(6, S.room_at(me.x, me.y)); wl = getattr(self.view, "fl", [0] * 7)[room]; me.eye = smooth(me.eye, 1.02 if me.crouch and wl < S.SWIM else 1.62 + self.view.afloat(me.x, me.y) if wl else 1.62, 9, dt); me.roll = smooth(me.roll, 0, 4, dt); fov = self.fov + 5 * me.run; amp = self.trauma ** 2 * (1 if self.cfg["shake"] else .25); sh = [amp * math.sin(t * f + o) for f, o in ((37, 0), (43, 2), (31, 4))]; self.g.nv = 0.0; q = None
         if me.dead and self.spectating():
             x, y, z, h, p, r = S.CAMS[self.cam_i]; q = (x, y, z, h + 7 * math.sin(t * .23), p, 0); post.update(cctv=1, exposure=1.55, glitch=.0 + s.glitch * .5 + (.5 if vis and math.hypot(mon[0] - x, mon[1] - y) < 5 and random.random() < .06 else 0), noise=.25, room=r); fov = 82; self.g.nv = .30
         elif me.dead:
@@ -673,6 +673,8 @@ class Game(ShowBase):
             post["room"] = S.room_at(*S.HIDES[me.hide][3]); fov = 66
         if q is None: b = me.bob; k = min(1, math.hypot(me.vx, me.vy) / 2) * (1 + .5 * me.run); r = math.radians(me.h); side = math.sin(b * .5) * .022 * k; st = (me.vx * math.cos(r) + me.vy * math.sin(r)); q = (me.x + math.cos(r) * side, me.y + math.sin(r) * side, me.eye - abs(math.sin(b * .5)) * .045 * k + .022 * k - .05 * me.dip * me.run + .004 * math.sin(t * 1.6), me.h + sh[0] * 3, me.p + sh[1] * 3 + .35 * math.sin(b) * k + .15 * math.sin(t * 1.3), me.roll + st * .45 + sh[2] * 4 + .35 * math.sin(b * .5) * k)
         if abs(self.current()) > .01 and not me.dead: q = q[:5] + (q[5] + 2.2 * self.current() + .5 * abs(self.current()) * math.sin(t * 2.3),)
+        self.sub = not me.dead and not isinstance(self.job, work.Arm) and q[2] < wl - .01                    # the eyes are under water
+        if self.sub: post.update(under=2, exposure=1.0); q = q[:5] + (q[5] + 1.6 * math.sin(t * .9),)
         self.cam.setPosHpr(self.render, *q); self.eye = q[:3]; self.camLens.setFov(2 * math.degrees(math.atan(math.tan(math.radians(fov / 2)) * min(1.0, 1.0)))) if abs(self.camLens.getHfov() - fov) > .02 else None; self.view.inside(-1 if me.dead else me.hide)
 
     def sounds(self, dt, room, mon, vis, sees, depth):
@@ -689,7 +691,8 @@ class Game(ShowBase):
             for i, v in enumerate(S.VENTS): abs(v[1] - ear[1]) < 9 and L(f"v{i}", "vent_loop", (v[0], v[1], 2.4), .22 * pw(v[2]), 1, 5)
         if e.get("pu"): L("pump", "pump_loop", (-2.8, -16.2, .5), .8, .8, 9)
         for i, l in enumerate(S.LAMPS): abs(l[1] - ear[1]) < 5 and pw(l[3]) > .2 and L(f"l{i}", "lamp_loop", l[:3], .16, 1, 3)
-        for i, k in s.leaks.items(): L(f"k{i}", "leak_loop", S.LEAKS[i][:3], .5 + .5 * k, 1, 8)
+        for i, k in s.leaks.items(): L(f"k{i}", "leak_loop", S.LEAKS[i][:3], min(1, .45 + .4 * k), 1 if i < S.CRACKS else .7, 8 if i < S.CRACKS else 15)
+        if self.sub and not me.dead: L("under", "under_loop", None, .7)
         w = sum(e.get("w", [0])); w > .15 and L("fl", "flood_loop", (me.x, me.y - 1, 0), min(.6, w * .5), 1, 6)
         for i, f in enumerate(s.flares): L(f"f{i}", "flare_loop", (f["x"], f["y"], .2), .8, 1, 7)
         for i, f in enumerate(s.lures): L(f"r{i}", "bell_loop", (f["x"], f["y"], .2), .85 if f["a"] >= 1 else 0, 1.55, 24)
@@ -751,7 +754,7 @@ class Game(ShowBase):
         if e.get("o2", 100) < 45: w.append(f"Air {e['o2']:.0f}%")
         if e.get("hu", 100) < 55: w.append(f"Hull {e['hu']:.0f}%")
         e.get("gas") and w.append("Gas: " + ", ".join(S.ROOM_NAMES[i].lower() for i in e["gas"]))
-        off = [S.ROOM_NAMES[i].lower() for i, v in enumerate(e.get("br", [])) if not v]; off and w.append("No power: " + ", ".join(off)); wet = [S.ROOM_NAMES[l[3]].lower() for i, l in enumerate(S.LEAKS) if i in s.leaks]; wet and w.append("Leak: " + ", ".join(dict.fromkeys(wet))); self.warn.set("\n".join(w))
+        off = [S.ROOM_NAMES[i].lower() for i, v in enumerate(e.get("br", [])) if not v]; off and w.append("No power: " + ", ".join(off)); wet = [S.ROOM_NAMES[l[3]].lower() for i, l in enumerate(S.LEAKS) if i in s.leaks and i < S.CRACKS]; wet and w.append("Leak: " + ", ".join(dict.fromkeys(wet))); gone = [S.ROOM_NAMES[S.LEAKS[i][3]].lower() for i in s.leaks if i >= S.CRACKS]; gone and w.append("Broken window: " + ", ".join(dict.fromkeys(gone))); self.warn.set("\n".join(w))
         busy = self.job or self.panel or me.held or me.hide >= 0 or not live; self.target = None
         if self.free() and not busy: self.scan()
         pr = ""

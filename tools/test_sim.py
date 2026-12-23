@@ -67,7 +67,7 @@ class Bot:
             if s.job[1] not in w.leaks: s.job = None
             elif s.go(p, q, 2.1, dt, fl):
                 s.wait -= dt
-                if s.wait <= 0: s.do("leakfix", i=s.job[1]); s.wait = 1.6
+                if s.wait <= 0: win = s.job[1] >= S.CRACKS; hit = s.r.random() < (.66 if win else .8); s.do("leakfix" if hit else "leakslip", i=s.job[1]); s.wait = (1.5 if win else 1.35) + (0 if hit else .8)
         elif k == "item":
             it = w.items.get(s.job[1])
             if not it or it["h"] != -1: s.job = None
@@ -93,7 +93,7 @@ class Bot:
     def pick(s, p):
         w = s.w; it = w.items.get(p.item) if p.item else None; use = lambda st: (lambda p: s.do("use", s=st))
         taken = [b.job for b in s.crew if b is not s and b.job]
-        free = lambda j: all(t[:2] != j[:2] for t in taken)
+        free = lambda j: sum(t[:2] == j[:2] for t in taken) < (2 if j[0] == "leak" and j[1] >= S.CRACKS else 1)
         if it and it["k"] == "harpoon": s.do("drop"); return
         if it and s.gear and HAS("scope", w.night) and it["k"] in ("jar", "core", "vial") and not it.get("st") and w.got[0] + 1 < w.need[0] and free(("st", "scope")) and S.LAB not in w.gas and w.powered(S.LAB): s.job = ("st", "scope", lambda p: (s.do("study"), s.do("exit")), 16); return
         if it: s.job = ("st", {"vial": "freezer", "jar": "freezer", "core": "freezer", "tape": "archive", "filter": "scrubber"}[it["k"]], None, .4); s.job = ("st", s.job[1], use(s.job[1]), .4); return
@@ -102,7 +102,7 @@ class Bot:
         if not w.gen and w.batt < w.cap * .45 and w.heat < 40: c.append(("st", "generator", use("generator"), 1))
         for r in range(7):
             if not w.breaker[r] and w.flood[r] <= .45: c.append(("st", "breakers", (lambda p, r=r: s.do("breaker", r=r)), 1.2)); break
-        for i in w.leaks: c.append(("leak", i))
+        for i in sorted(w.leaks, key=lambda i: -w.leaks[i]): c.append(("leak", i))
         if max(w.flood) > .2 and not w.pump: c.append(("st", "pump", use("pump"), .6))
         if w.pump and max(w.flood) < .02: c.append(("st", "pump", use("pump"), .6))
         for i, v in w.items.items():
@@ -123,38 +123,49 @@ class Bot:
         gas = getattr(w, "gas", {}); c = [j for j in c if j[0] != "st" or S.STATIONS[j[1]][3] not in gas]
         s.job = next((j for j in c if free(j)), None); s.path = []
 
+def refit(n, k, each=380):
+    """What a crew of k can have bought before night n, the cheapest things first."""
+    money, up = each * k * (n - 1), {}
+    while True:
+        c = min(((S.cost(q, up.get(q, 0)), q) for q in S.SHOP if up.get(q, 0) < S.SHOP[q][2]), default=(9e9, 0))
+        if c[0] > money: return up
+        money -= c[0]; up[c[1]] = up.get(c[1], 0) + 1
+
 def night(a):
-    seed, n, k, skill, Bot.gear = a; w = World(seed=seed); w.night = n; w.up = dict(json.loads(os.environ.get("BALLAST_UP", "{}")))          # what the crew has bought
+    seed, n, k, skill, Bot.gear = a; w = World(seed=seed); w.night = n; w.up = json.loads(os.environ["BALLAST_UP"]) if "BALLAST_UP" in os.environ else refit(n, k)          # what the crew has bought
     for i in range(k): w.join(i, f"Bot{i}")
     w.handle(0, dict(k="start")); bots = [Bot(w, i, skill) for i in range(k)]
     for b in bots: b.crew = bots
+    seen = set()
     ev = collections.Counter(); why = []; states = collections.Counter(); first = None; dt = 1 / 20; low = dict(o2=100, batt=100)
-    t0 = time.perf_counter(); N = 0; modes = set()
+    t0 = time.perf_counter(); N = 0; modes = set(); wet = peak = 0
     while w.phase in ("descent", "night") and N < 20 * 760:
         w.step(dt); N += 1
         if w.phase == "night":
             for b in bots: b.step(dt)
-            states[w.m.state] += dt; modes.add(w.m.mode); low["o2"] = min(low["o2"], w.o2); low["batt"] = min(low["batt"], w.batt); w.snap() if N % 20 == 0 else 0
-            assert all(-1 < f < 2 for f in w.flood) and w.m.inside in (True, False)
+            states[w.m.state] += dt; modes.add(w.m.mode); low["o2"] = min(low["o2"], w.o2); low["batt"] = min(low["batt"], w.batt); w.snap() if N % 20 == 0 else 0; wet += dt * (max(w.flood) > .5); peak = max(peak, sum(w.flood) / 7)
+            assert all(0 <= f <= S.FLOOD_MAX for f in w.flood) and w.m.inside in (True, False)
             if w.m.inside and w.m.state not in ("climb", "exit", "vents", "kill", "through"): assert S.room_at(w.m.x, w.m.y) < 7, (w.m.state, w.m.x, w.m.y)
             if w.m.inside and first is None: first = round(w.time)
         for to, m in w.out:
-            ev[m["k"]] += 1
+            ev[m["k"]] += 1; ev["burst"] += m["k"] == "leak" and m["i"] not in seen and m["i"] < S.CRACKS
+            if m["k"] == "leak": seen.add(m["i"]) if m["s"] > 0 else seen.discard(m["i"])
             if m["k"] == "died": why.append((m["why"], round(w.time)))
         w.out = []
     assert w.result, "night never ended"
-    return dict(seed=seed, n=n, k=k, won=w.result["won"], why=w.result["why"], t=round(w.time), got=w.result["got"], need=w.result["need"], first=first, visits=w.m.visits, died=why, ev=ev, st=states, low=low, ms=(time.perf_counter() - t0) / N * 1000, modes=modes, hull=w.result["hull"])
+    return dict(seed=seed, n=n, k=k, won=w.result["won"], why=w.result["why"], t=round(w.time), got=w.result["got"], need=w.result["need"], first=first, visits=w.m.visits, died=why, ev=ev, st=states, low=low, ms=(time.perf_counter() - t0) / N * 1000, modes=modes, hull=w.result["hull"], wet=wet, peak=peak, total=w.result["total"])
 
 if __name__ == "__main__":
-    seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 6
+    seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 6; first = int(os.environ.get("BALLAST_SEED", 0))          # several parts can run side by side with different first seeds
     nums = lambda i, d: tuple(map(int, sys.argv[i].split(","))) if len(sys.argv) > i else d; nights, crews, gear, workers = nums(2, (1, 2, 3, 5, 7)), nums(3, (1, 3)), nums(4, (1,))[0], nums(5, (4,))[0]
-    jobs = [(s, n, k, .8, bool(gear)) for n in nights for k in crews for s in range(seeds)]
+    jobs = [(s, n, k, .8, bool(gear)) for n in nights for k in crews for s in range(first, first + seeds)]
     with ProcessPoolExecutor(workers) as ex: R = list(ex.map(night, jobs))
     tot = collections.Counter(); st = collections.Counter(); modes = set()
     for n in nights:
         for k in crews:
             q = [r for r in R if r["n"] == n and r["k"] == k]
             print(f"night {n} crew {k}: won {sum(r['won'] for r in q)}/{len(q)} ends {[r['t'] for r in q]} got {[r['got'] for r in q][:4]} need {q[0]['need']} first in {[r['first'] for r in q]} visits {[r['visits'] for r in q]}")
+            print("    water over half a metre %d%% of the time, whole boat at most %s m, leaks %.0f, windows broken %.1f, pay when won %d" % (100 * sum(r["wet"] for r in q) / sum(r["t"] for r in q), sorted(round(r["peak"], 1) for r in q)[::-1][:5], sum(r["ev"]["burst"] for r in q) / len(q), sum(r["ev"]["winbreak"] for r in q) / len(q), sum(r["total"] for r in q) / max(1, sum(r["won"] for r in q))))
             print("    deaths", collections.Counter(d[0] for r in q for d in r["died"]), "min o2 %d batt %d hull %d" % (min(r["low"]["o2"] for r in q), min(r["low"]["batt"] for r in q), min(r["hull"] for r in q)))
     for r in R: tot += r["ev"]; st += r["st"]; modes |= r["modes"]
     print("events", dict(tot)); print("states", {k: round(v) for k, v in st.items()}); print("modes never used", set(range(24)) - modes, "worst ms/step %.2f" % max(r["ms"] for r in R))

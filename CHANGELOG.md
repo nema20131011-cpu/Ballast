@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0
+
+- Money and upgrades belong to the night. Go back to an earlier night and you have what you had when you first came to it: nothing on night 1. Later nights keep theirs until you win your way to them again.
+- Upgrades cost more, and every further level costs a lot more. Four good nights pay for about half of them, no longer for everything.
+- An old save keeps what it has on its furthest night. Earlier nights start without upgrades and with a share of the money.
+- Leaks are more common, grow until somebody patches them, and take more turns of the wrench. A slip makes them bigger.
+- A broken window lets in as much water as several leaks. Sealing it takes many turns, the green mark moves, and the water pushes back when nobody works on it. Two people are much faster.
+- Rooms can fill up almost to the ceiling. You float, you have to dive through the doorways, and deep water kills. Shut doors hold the water back.
+- The bilge pump is one pump for the whole boat now, so it cannot keep up with everything. It also runs when the engine room has no power or is under water.
+- Every night is harder than the one before, without an end. The creature comes sooner and more often, moves faster, hits harder, grabs more often and gets through doors, windows and the hatch faster. The boat leaks more, and repairs get harder.
+
 ## 1.3.0
 
 - The creature has three new ways in. You can hear each one coming, and you can stop it.

@@ -18,7 +18,7 @@
     {
       "path": "game/client.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/client.py",
-      "min_size_bytes": 36962
+      "min_size_bytes": 37424
     },
     {
       "path": "game/gfx.py",
@@ -28,7 +28,7 @@
     {
       "path": "game/monster.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/monster.py",
-      "min_size_bytes": 16922
+      "min_size_bytes": 17001
     },
     {
       "path": "game/netcode.py",
@@ -38,27 +38,27 @@
     {
       "path": "game/rig.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/rig.py",
-      "min_size_bytes": 13590
+      "min_size_bytes": 13633
     },
     {
       "path": "game/screens.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/screens.py",
-      "min_size_bytes": 10349
+      "min_size_bytes": 10474
     },
     {
       "path": "game/shaders.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/shaders.py",
-      "min_size_bytes": 12784
+      "min_size_bytes": 12856
     },
     {
       "path": "game/shared.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/shared.py",
-      "min_size_bytes": 10343
+      "min_size_bytes": 11746
     },
     {
       "path": "game/sim.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/sim.py",
-      "min_size_bytes": 18230
+      "min_size_bytes": 19663
     },
     {
       "path": "game/skeletons.py",
@@ -73,12 +73,12 @@
     {
       "path": "game/view.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/view.py",
-      "min_size_bytes": 19360
+      "min_size_bytes": 19816
     },
     {
       "path": "game/work.py",
       "url": "https://raw.githubusercontent.com/nema20131011-cpu/Ballast/main/game/work.py",
-      "min_size_bytes": 11949
+      "min_size_bytes": 12416
     },
     {
       "path": "assets/models/bodies.npz",

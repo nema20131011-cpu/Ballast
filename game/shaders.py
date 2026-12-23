@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """All GLSL. The layout of the boat is baked in from shared.py so that light can pass through open doors only."""
 from . import shared as S
 
@@ -269,6 +269,7 @@ void main() {
     if (pr.x > .001) { float b = floor(q.y * 22.0), k = h(vec2(b, floor(t * 18.0))); if (k < pr.x * .5) q.x += (h(vec2(b, floor(t * 31.0))) - .5) * .18 * pr.x; }
     q += c * sin(t * 5.2) * .008 * pp.z; float ca = (.0009 + .006 * pp.y + .0035 * pp.w + .003 * pr.x) * (.4 + 2.4 * dot(c, c)); vec3 s;
     s.r = texture(scene, q + c * ca * 2.0).r; s.g = texture(scene, q).g; s.b = texture(scene, q - c * ca * 2.0).b; vec4 v = texture(vol, q); s = s * mix(1.0, v.a, .85) + v.rgb; s += texture(blo1, q).rgb * .10 + texture(blo2, q).rgb * .12;
+    if (pq.w > 1.5) s = s * vec3(.34, .74, .62) + vec3(.0006, .0026, .0024);                       // a flooded room, seen from under the water
     s = aces(s * pq.x); s = pow(s, vec3(1.0 / 2.2 * pr.w)); float l = dot(s, vec3(.3, .59, .11));
     s = mix(s, vec3(l) * vec3(.94, 1.02, 1.0), .14 + .5 * pp.z); s = mix(s, s * s * (3.0 - 2.0 * s), .22); s += (vec3(.0, .010, .014)) * (1.0 - l);
     if (pq.y > .5) { l = dot(s, vec3(.3, .59, .11)); float cv = smoothstep(.5, 1.0, pq.y); s = mix(vec3(l), s, mix(.92, .22, cv)) * mix(vec3(1), vec3(.80, 1.06, .92), cv) * 1.18 + .012; s *= .94 + .06 * sin(uv.y * 900.0); s *= 1.0 - .10 * smoothstep(.06, .0, abs(fract(uv.y - t * .11) - .5)); }

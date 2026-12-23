@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -36,6 +36,7 @@ class World:
         self.players = {}
         self.phase = "lobby"; self.phase_t = 0.0
         self.night = self.top = 1; self.money = 0; self.up = {}         # top: the furthest night this crew has reached
+        self.kits = {}                     # night: [money, upgrades], what the crew had when it got there
         self.out = []                      # (player id or None for everybody, message)
         self.result = None
         self.load()
@@ -45,14 +46,27 @@ class World:
     def load(self):
         try:
             with open(self.save_path, encoding="utf8") as f: d = json.load(f)
-            self.night = self.top = int(num(d.get("night"), 1, 999, 1)); self.money = int(num(d.get("money"), 0, 10 ** 7))
-            self.up = {k: int(num(v, 0, S.SHOP[k][2])) for k, v in d.get("up", {}).items() if k in S.SHOP}
+            self.night = self.top = int(num(d.get("night"), 1, 999, 1)); self.money, self.up = self.kit(d.get("money"), d.get("up", {}))
+            if "kits" in d: self.kits = {int(n): self.kit(*q) for n, q in d["kits"].items() if 1 <= int(n) <= self.top}
+            else:                                                       # a save from before 1.4.0: earlier nights get their share of what was earned, to spend again
+                worth = self.money + sum(S.OLD_PRICE[k] * n * (n + 1) // 2 for k, n in self.up.items())
+                self.kits = {n: [worth * (n - 1) // (self.top - 1), {}] for n in range(1, self.top)}
         except (OSError, ValueError, TypeError, AttributeError): pass
+        self.stow()
+
+    def kit(self, money, up): return [int(num(money, 0, 10 ** 7)), {k: int(num(v, 0, S.SHOP[k][2])) for k, v in up.items() if k in S.SHOP}]
+    def stow(self): self.kits[self.night] = [self.money, dict(self.up)]
+
+    def go_to(self, n):
+        """Another night, with what the crew had on that night."""
+        self.stow(); self.night = n; money, up = self.kits.get(n) or [0, {}]; self.money, self.up = money, dict(up)
 
     def save(self):
+        self.stow()
         if not self.save_path: return
+        money, up = self.kits.get(self.top) or [self.money, self.up]
         try:
-            with open(self.save_path + ".tmp", "w", encoding="utf8") as f: json.dump(dict(night=self.top, money=self.money, up=self.up), f)
+            with open(self.save_path + ".tmp", "w", encoding="utf8") as f: json.dump(dict(night=self.top, money=money, up=up, kits=self.kits), f)
             os.replace(self.save_path + ".tmp", self.save_path)
         except OSError: pass
 
@@ -66,7 +80,7 @@ class World:
         self.cap = 100 * (1 + .25 * self.up.get("cells", 0)); self.batt = self.cap * .8
         self.gen = False; self.heat = 0.0; self.breaker = [True] * 7
         self.o2 = 100.0; self.filter = 100.0; self.scrub = True; self.pump = False; self.floods = True
-        self.hull = 100.0; self.leaks = {}; self.flood = [0.0] * 7
+        self.hull = 100.0; self.leaks = {}; self.worked = {}; self.flood = [0.0] * 7; self.leak_t = self.next_leak() * .8
         self.items = {}; self.next_item = 1; self.busy = {}
         self.stock = dict(flare=2 + self.up.get("flare", 0) + len(self.players) // 2, medkit=1 + self.up.get("medkit", 0) + len(self.players) // 3, filter=4)
         n = self.night; self.cave = S.cave_kind(n); self.lures = []; self.wedge = {}; self.gas = {}; self.cave_t = self.rng.uniform(40, 60); self.water_cd = 0.0; self.told = set()
@@ -76,7 +90,7 @@ class World:
         self.contacts = {}; self.next_contact = 1
         self.got = [0, 0]; self.pay = 0; self.found = []; self.ascend = None; self.shock_cd = 0.0; self.arm_out = 0.0
         self.need = S.quota(self.night, max(1, len(self.players)))
-        self.event_t = self.rng.uniform(60, 90); self.env_t = 0.0; self.blackout = 0.0; self.drill_n = 0; self.end_in = None
+        self.event_t = self.rng.uniform(80, 120); self.env_t = 0.0; self.blackout = 0.0; self.drill_n = 0; self.end_in = None
         self.m = Monster(self)
         for i, p in enumerate(self.players.values()):
             p.x, p.y = S.SPAWNS[i % len(S.SPAWNS)]; p.hp = 100.0; p.alive = True; p.item = p.hide = p.station = None
@@ -139,6 +153,10 @@ class World:
 
     def open_leak(self, i, size):
         if i not in self.leaks: self.leaks[i] = round(size, 2); self.emit(dict(k="leak", i=i, s=self.leaks[i])); self.env_t = 0
+
+    def next_leak(self):
+        """Seconds until the hull cracks again. A small crew gets more time."""
+        return self.rng.uniform(30, 50) * (1 + 1 / max(1, len(self.players))) * S.hard("leak", self.night) * (1 + .12 * self.up.get("welds", 0))
 
     def arm_attack(self):
         self.arm_out = 14.0; self.emit(dict(k="armattack")); self.m.menace += 8
@@ -226,11 +244,13 @@ class World:
     def on_choose(self, p, m):
         """The host chooses which night to play: any that the crew has reached."""
         if p.id != min(self.players) or self.phase not in ("lobby", "result"): return
-        self.night = int(num(m.get("n"), 1, self.top, self.night)); self.roster()
+        self.go_to(int(num(m.get("n"), 1, self.top, self.night))); self.roster()
 
     def on_buy(self, p, m):
-        k = m["i"]; name, price, top, _ = S.SHOP[k]; n = self.up.get(k, 0); cost = price * (n + 1)
-        if self.phase in ("lobby", "result") and n < top and self.money >= cost:
+        k = m["i"]; n = self.up.get(k, 0)
+        if self.phase not in ("lobby", "result") or n >= S.SHOP[k][2]: return
+        cost = S.cost(k, n)
+        if self.money >= cost:
             self.money -= cost; self.up[k] = n + 1; self.save(); self.emit(dict(k="bought", i=k, who=p.name)); self.roster()
 
     def on_tap(self, p, m):
@@ -395,9 +415,16 @@ class World:
     def on_leakfix(self, p, m):
         i = int(m["i"])
         if self.ok(p) and i in self.leaks and math.hypot(S.LEAKS[i][0] - p.x, S.LEAKS[i][1] - p.y) < 2.4:
-            self.leaks[i] = round(self.leaks[i] - .34, 2); self.noise(p.x, p.y, 6)
+            self.leaks[i] = round(self.leaks[i] - S.LEAK_HIT, 2); self.worked[i] = self.time; self.noise(p.x, p.y, 6)
             if self.leaks[i] <= 0: del self.leaks[i]
             self.emit(dict(k="leak", i=i, s=self.leaks.get(i, 0))); self.env_t = 0
+
+    def on_leakslip(self, p, m):
+        """The wrench slipped, and the crack opens a little further."""
+        i = int(m["i"])
+        if self.ok(p) and i in self.leaks and math.hypot(S.LEAKS[i][0] - p.x, S.LEAKS[i][1] - p.y) < 2.4: self.widen(i, .1 if i < S.CRACKS else .2); self.noise(p.x, p.y, 8)
+
+    def widen(self, i, d): self.leaks[i] = min(S.LEAK_MAX if i < S.CRACKS else S.WINDOW_FLOW, self.leaks[i] + d)
 
     def on_breaker(self, p, m):
         r = int(m["r"])
@@ -422,7 +449,9 @@ class World:
         elif st == "generator":
             if not self.gen and self.heat > 60: return say("Too hot to start. Let it cool.")
             self.gen = not self.gen; self.emit(dict(k="gen", o=self.gen)); self.noise(p.x, p.y, 9)
-        elif st == "pump": self.pump = not self.pump and self.powered(S.ENGINE)
+        elif st == "pump":
+            if self.batt <= 0: return say("The ship battery is empty.")
+            self.pump = not self.pump
         elif st == "pool":
             if not on and self.pool_t < .5: return say("The cover motor has no power.")
             if self.m.state == "cover": return say("It will not move. Something is holding it.")
@@ -462,7 +491,7 @@ class World:
         self.blackout = max(0, self.blackout - dt); self.shock_cd = max(0, self.shock_cd - dt); self.arm_out = max(0, self.arm_out - dt)
         # power
         eng = self.breaker[S.ENGINE]
-        use = .05 + .012 * sum(self.breaker) + (.05 if self.scrub and eng else 0) + (.10 if self.pump and eng else 0) + (.04 if self.floods else 0)
+        use = .05 + .012 * sum(self.breaker) + (.05 if self.scrub and eng else 0) + (.10 if self.pump else 0) + (.04 if self.floods else 0)
         use += sum({"arm": .07, "drill": .11, "sonar": .05, "sampler": .05, "scope": .02}.get(k, 0) for k in self.busy)
         if self.gen:
             self.heat += dt * 1.05; self.batt += dt * .62
@@ -471,7 +500,7 @@ class World:
         else: self.heat = max(0, self.heat - dt * .9)
         was = self.batt; self.batt = min(self.cap, max(0, self.batt - use * dt))
         if was > 0 >= self.batt: self.emit(dict(k="dead_batt")); self.env_t = 0
-        if self.batt <= 0 or not eng: self.pump = False
+        if self.batt <= 0: self.pump = False                    # it has its own line to the battery, so it also runs under water
         # air
         run = self.scrub and self.powered(S.ENGINE) and self.filter > 0
         if run:
@@ -479,14 +508,18 @@ class World:
             if self.filter == 0: self.emit(dict(k="filter_out"))
         self.o2 = max(0, min(100, self.o2 + dt * ((.30 if run else 0) - .13 - .04 * n)))
         # water
+        weld = 1 - .12 * self.up.get("welds", 0); flow = .0105 * S.hard("flow", self.night) * weld
         for i, s in self.leaks.items():
-            self.flood[S.LEAKS[i][3]] += dt * .0052 * s * (1 - .12 * self.up.get("welds", 0)); self.hull -= dt * .055 * s
+            self.flood[S.LEAKS[i][3]] += dt * flow * s; self.hull -= dt * .013 * s
+            if i < S.CRACKS: self.widen(i, dt * .0035 * weld)                                     # the water works on every crack
+            elif self.time - self.worked.get(i, -99) > 5: self.widen(i, dt * .05)                 # and pushes everything out of a window that nobody is holding
         for i, d in enumerate(S.DOORS):
             a, b = d[3], d[4]; k = (self.flood[a] - self.flood[b]) * min(1, dt * (.35 if self.door[i] > .3 else .012)) * .5
             self.flood[a] -= k; self.flood[b] += k
+        wet = sum(self.flood); pull = min(1, dt * .022 / wet) if self.pump and wet > 0 else 0      # one pump for the whole boat
         for i in range(7):
-            if self.pump: self.flood[i] -= dt * .008
-            self.flood[i] = max(0, min(1.6, self.flood[i]))
+            self.flood[i] = max(0, min(S.FLOOD_MAX, self.flood[i] * (1 - pull)))
+            if self.pump and self.flood[i] < .004: self.flood[i] = 0.0
             if self.flood[i] > .5 and self.breaker[i]: self.trip(i)
         if self.hull <= 0:
             self.emit(dict(k="implode"))
@@ -495,7 +528,8 @@ class World:
         # crew
         for p in ps:
             if self.o2 < 12: self.drain(p, dt * 1.6, "air")
-            if self.flood[min(6, S.room_at(p.x, p.y))] > 1.35: self.drain(p, dt * 5, "water")
+            deep = self.flood[min(6, S.room_at(p.x, p.y))]
+            if deep > S.SWIM + .05: self.drain(p, dt * (9 if deep > 1.95 else 3), "water")         # cold at first, then there is no air left under the ceiling
             d = math.hypot(p.x - p.lx, p.y - p.ly); p.lx, p.ly = p.x, p.y; p.moved = p.moved * (1 - min(1, dt * 4)) + d / dt * min(1, dt * 4)
             p.step -= dt
             if p.step < 0 and p.moved > .5 and p.hide is None:
@@ -525,11 +559,14 @@ class World:
         # the boat is old
         self.event_t -= dt
         if self.event_t < 0:
-            self.event_t = r.uniform(50, 86) * max(.52, 1 - .055 * self.night)
-            k = r.choice(["leak", "leak", "trip", "steam", "groan"])
-            if k == "leak": self.open_leak(r.randrange(len(S.LEAKS)), r.uniform(.3, .8))
-            elif k == "trip": self.trip(r.randrange(7))
+            self.event_t = r.uniform(83, 143) * S.hard("wear", self.night)
+            k = r.choice(["trip", "steam", "groan"])
+            if k == "trip": self.trip(r.randrange(7))
             else: self.emit(dict(k=k, r=r.randrange(7)))
+        self.leak_t -= dt
+        if self.leak_t < 0:
+            self.leak_t = self.next_leak(); c = [i for i in range(S.CRACKS) if i not in self.leaks]
+            if c: self.open_leak(r.choice(c), r.uniform(.5, 1.0))
         self.m.step(dt)
         if self.ascend is not None:
             self.ascend -= dt
@@ -562,7 +599,7 @@ class World:
         if won: bonus = 80 + 30 * self.night + 25 * len(alive); total = self.pay + bonus; self.money += total
         self.result = dict(won=won, why=why, night=self.night, pay=self.pay, bonus=bonus, total=total, got=self.got, need=self.need, alive=alive,
                            dead=[p.name for p in self.players.values() if not p.alive], hull=round(self.hull), found=self.found)
-        if won: self.night += 1; self.top = max(self.top, self.night)
+        if won: self.kits[self.night] = [self.money - total, dict(self.up)]; self.night += 1; self.top = max(self.top, self.night)          # what was earned goes along to the next night, not back to this one
         self.phase = "result"; self.phase_t = 0; self.save(); self.emit(dict(k="result", r=self.result))
         for p in self.players.values(): p.alive = True; p.held = False; p.hide = p.item = p.station = None
         self.busy = {}; self.roster()
@@ -572,7 +609,7 @@ class World:
         return dict(t=round(self.time, 1), b=round(self.batt, 1), cap=self.cap, g=self.gen, ht=round(self.heat), br=[int(v) for v in self.breaker], o2=round(self.o2, 1), fi=round(self.filter),
                     sc=self.scrub, pu=self.pump, fl=self.floods, hu=round(self.hull, 1), w=[round(v, 3) for v in self.flood], got=self.got, need=self.need, pay=self.pay,
                     st=self.stock, sh=round(self.shock_cd), asc=None if self.ascend is None else round(self.ascend, 1), busy=self.busy, ao=self.arm_out > 0,
-                    cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0, wd=self.wedge, gas=list(self.gas), wc=round(self.water_cd),
+                    cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0, wd=self.wedge, lk={i: round(s, 2) for i, s in self.leaks.items()}, gas=list(self.gas), wc=round(self.water_cd),
                     bw=self.broken, cr=[self.m.ph, self.m.blows] if self.m.state == "window" else None, blk=self.m.wet, hw=round(self.m.turn, 2))
 
     def snap(self):

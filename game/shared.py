@@ -1,9 +1,9 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
@@ -86,8 +86,12 @@ LEAKS = [  # x, y, z, room: where the hull can crack
     (-3.35, -12.0, 1.7, ENGINE), (3.4, -9.2, 1.4, ENGINE), (1.0, -16.8, 1.8, ENGINE), (-3.4, -5.4, 1.5, QUARTERS), (-3.4, -0.6, 1.8, QUARTERS),
     (-3.4, 2.1, 1.7, LISTEN), (-3.4, 7.4, 1.4, LISTEN), (3.4, -5.1, 1.6, LAB), (3.4, -0.9, 1.4, LAB), (3.4, 0.7, 1.7, CONTROL), (3.4, 6.2, 1.5, CONTROL),
     (-3.4, 11.8, 1.6, BAY), (3.4, 11.7, 1.7, BAY), (-2.0, 16.5, 1.5, BAY)]
+CRACKS = len(LEAKS)                                          # the entries after these are the windows
+LEAKS += [(3.4 * sd, y, z, r) for sd, y, z, r in PORTHOLES]
+LEAK_MAX, WINDOW_FLOW = 1.6, 3.0                             # how big a neglected leak grows, and how much comes in through a broken window
+LEAK_HIT = .2                                                # what one good turn of the wrench takes off
+FLOOD_MAX, SWIM = 2.2, 1.3                                   # metres of water: the most a room can hold, and where your feet leave the floor
 HATCH = (0.0, 6.75)                                          # escape hatch in the corridor's ceiling
-WINDOW_LEAK = [min((i for i, l in enumerate(LEAKS) if l[3] == r), key=lambda i: abs(LEAKS[i][1] - y) + 9 * (LEAKS[i][0] * sd < 0)) for sd, y, _, r in PORTHOLES]      # where the water comes in when a window breaks
 WINDOW_BLOWS = 6                                             # so many blows and the glass is gone
 
 # things you can use: id -> (x, y, z, room, label)
@@ -181,17 +185,50 @@ SIGNALS = {  # id: (name, pay, note, real-world explanation)
     "tenant": ("Unknown contact", 220, "It is not far away. It is not below us either."),
 }
 
-SHOP = {  # id: (name, price per level, max level, text)
-    "flare": ("Flares", 60, 3, "+1 flare on the shelf every night"),
-    "medkit": ("Bandages", 60, 3, "+1 bandage on the shelf every night"),
-    "battery": ("Bigger flashlight battery", 90, 3, "+40% flashlight time"),
-    "bolts": ("Door bolts", 130, 3, "Closed doors hold 45% longer"),
-    "welds": ("Hull welds", 120, 3, "Leaks open up more slowly"),
-    "grip": ("Claw stabilizer", 110, 2, "The claw arm sways less"),
-    "filter": ("Hydrophone filter", 110, 2, "Signals are easier to hold"),
-    "cells": ("Battery cells", 140, 3, "+25% ship battery"),
-    "trap": ("Vent alarms", 160, 1, "A buzzer sounds when something moves in the vents"),
+SHOP = {  # id: (name, price of the first level, max level, text)
+    "flare": ("Flares", 90, 3, "+1 flare on the shelf every night"),
+    "medkit": ("Bandages", 90, 3, "+1 bandage on the shelf every night"),
+    "battery": ("Bigger flashlight battery", 140, 3, "+40% flashlight time"),
+    "bolts": ("Door bolts", 200, 3, "Closed doors hold 45% longer"),
+    "welds": ("Hull welds", 180, 3, "Fewer leaks, and they let in less water"),
+    "grip": ("Claw stabilizer", 160, 2, "The claw arm sways less"),
+    "filter": ("Hydrophone filter", 160, 2, "Signals are easier to hold"),
+    "cells": ("Battery cells", 210, 3, "+25% ship battery"),
+    "trap": ("Vent alarms", 300, 1, "A buzzer sounds when something moves in the vents"),
 }
+OLD_PRICE = dict(flare=60, medkit=60, battery=90, bolts=130, welds=120, grip=110, filter=110, cells=140, trap=160)      # before 1.4.0, level n cost n times this
+
+
+def cost(k, level):
+    """What the next level costs when you have this many. The first is cheap, the last is seven times the price."""
+    return SHOP[k][1] * (1, 3, 7)[level]
+
+
+# ------------------------------------------------------------------------------- every night is harder than the one before
+HARD = {  # what: (on night 1, where it is heading, how fast it gets there). It never arrives, so no two nights are the same.
+    # the creature: how often it comes
+    "quiet": (78, 12, .26),              # seconds before its first move
+    "need": (78, 22, .12),               # how angry it has to be to come in
+    "anger": (.48, 2.4, .042),           # how fast it gets there
+    "pause": (.95, .30, .11),            # the wait between two moves
+    # the creature: how hard it hits
+    "prowl": (1.33, 2.3, .07), "chase": (3.03, 4.0, .12),      # metres per second
+    "claw": (42.5, 95, .08), "recover": (1.70, 1.0, .09),       # damage, and the breath you get after it
+    "grab": (.22, .60, .10), "grip": (12, 24, .09),            # how often it grabs you, and how hard you have to pull
+    "dazzle": (3.7, .8, .15),            # seconds of flashlight before it stops caring
+    "snoop": (.06, .85, .10), "miss": (.50, .04, .13),         # looks into lockers, and overlooks somebody who holds their breath
+    "door": (1.0, .50, .07),             # how long doors, the pool cover and the black water hold it up
+    "blow": (2.2, 1.2, .09), "glare": (1.6, 4.5, .06), "wheel": (15, 8, .05),     # windows and the hatch
+    # the boat
+    "ram": (3.5, 14, .06), "ram2": (.10, .90, .12),            # hull damage, and the chance of a second leak
+    "leak": (1.4, .30, .17), "wear": (.95, .40, .11),          # time between leaks, and between other breakdowns
+    "flow": (.60, 2.2, .11),             # the pressure outside
+    "green": (20, 9, .10), "hand": (185, 330, .07),            # patching: half the green zone in degrees, and degrees per second
+}
+
+
+def hard(what, night):
+    a, b, k = HARD[what]; return b + (a - b) * math.exp(-k * (night - 1))
 
 
 def quota(night, players):
@@ -393,6 +430,9 @@ TIPS = [
     "Dead crew can still tap on the camera speakers. Listen for them.",
     "If the intercom says something your crew would not say, do not answer.",
     "Count the drips.",
+    "A small leak is a big leak that nobody went to see.",
+    "Shut the doors around a flooded room. The water stays there. So does whoever is inside.",
+    "Two people seal a broken window. One person loses to it.",
     "Glass cracks before it breaks. Your flashlight reaches through it.",
     "Black water does not reflect anything. Do not stand in it.",
     "Two pairs of hands hold a hatch better than one.",

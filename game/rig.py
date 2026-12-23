@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """Movement of the two bodies. Nothing here is a recorded animation: feet and hands take hold of the floor, walls or ceiling,
 two-bone inverse kinematics bends the limbs, and every value passes through a smoothing filter, so no pose ever snaps."""
 import math
@@ -218,7 +218,7 @@ class Crew(Body):
     def update(self, dt, x, y, h, pitch, crouch, light, item, using, alive, held=0.0, water=0.0):
         self.t += dt; t = self.t; s = lambda k, v, r=10.0: self.s(k, v, r, dt); dtm = max(dt, 1e-3); self.vx += ((x - self.x) / dtm - self.vx) * min(1, dt * 10); self.vy += ((y - self.y) / dtm - self.vy) * min(1, dt * 10)
         if abs(x - self.x) + abs(y - self.y) > 1.5: self.vx = self.vy = 0; self.steps = {}
-        self.x, self.y, self.h = x, y, h; sp = math.hypot(self.vx, self.vy); br = math.sin(t * 1.9); dead = s("dead", 0.0 if alive else 1.0, 5 if not alive else 99); lift = s("lift", held, 6); self.tiltx = -86 * ease(dead); z = lerp(lift * .55, .13, ease(dead)); bh = s("bh", h, 14); self.set_root(x, y, z, bh); loose = lift > .1 or dead > .05
+        self.x, self.y, self.h = x, y, h; sp = math.hypot(self.vx, self.vy); br = math.sin(t * 1.9); dead = s("dead", 0.0 if alive else 1.0, 5 if not alive else 99); lift = s("lift", held, 6); self.tiltx = -86 * ease(dead); swim = s("swim", water, 4); z = lerp(lift * .55 + swim, .13, ease(dead)); bh = s("bh", h, 14); self.set_root(x, y, z, bh); loose = lift > .1 or dead > .05 or swim > .05
         hz = s("hz", .95 - (.30 if crouch else 0) - (.02 if using else 0) - min(.06, sp * .014) + .018 * math.sin(t * sp * 5.0) * min(1, sp), 11); lean = s("lean", (24 if crouch else 3 + sp * 3.2) if not loose else -6, 8); p, q = self.p, self.q; pit = s("pit", max(-60, min(60, pitch)), 14); sw = math.sin(t * max(1.0, sp * 4.4)) * min(1, sp * .5)
         p["hips"] = V(.012 * math.sin(t * .8), -.05 if crouch else 0, hz); self.fk("hips", euler(-lean * .35, sw * 5)); self.fk("spine", euler(-lean * .4, -sw * 5)); self.fk("chest", euler(-lean * .25 + br * .9 + pit * .18, -sw * 5)); self.fk("neck", euler(lean * .5 + pit * .3, sw * 4)); a = self.par["head"]; p["head"] = p[a] + q[a].xform(self.rest["head"] - self.rest[a]); q["head"] = euler(pit * .75 + (28 * math.sin(t * 9) * (lift > .4)), 0, 3 * math.sin(t * .6))
         self.fk("clavL", None); self.fk("clavR", None); c = p["chest"]
@@ -229,7 +229,7 @@ class Crew(Body):
             elif sg < 0 and item: tg = c + V(-.10, .34, -.20); pole = V(-.9, -.3, -.7)
             else: k = -sg * math.sin(t * max(1.0, sp * 4.4)) * min(1, sp * .42); tg = V(sg * (.27 + .01 * br), .06 + .30 * k + lean * .004, hz - .06 + .10 * abs(k) * min(1, sp * .4)); pole = V(sg * .3, -1, 0)
             self.limb("arm" + sd, "fore" + sd, "hand" + sd, s("t" + sd, tg, 13), pole); q["hand" + sd] = q["fore" + sd]
-            if loose: tf = V(sg * .13, -.02 + .10 * math.sin(t * 10 + sg * 2) * (lift > .4), .12 + hz - .95)
+            if loose: tf = V(sg * .13, -.02 + .10 * math.sin(t * (10 if lift > .4 else 5) + sg * 2) * (lift > .4 or swim > .05), .12 + hz - .95)
             else: tf = self.plant("f" + sd, V(sg * .11, -.02 + (.10 if crouch and sg < 0 else 0), .09), dt, .20 + min(.22, sp * .09), max(.17, .36 - sp * .05), .09 + sp * .02, ("fR" if sd == "L" else "fL",))
             self.limb("leg" + sd, "shin" + sd, "foot" + sd, s("k" + sd, tf, 34), V(sg * .12, 1, 0)); st = self.steps.get("f" + sd); k = math.sin(math.pi * st["t"]) if st and st["t"] < 1 else 0; q["foot" + sd] = euler(-30 * k, 0, 0) if not loose else euler(-35, 0, 0); p["toe" + sd] = p["foot" + sd] + q["foot" + sd].xform(self.rest["toe" + sd] - self.rest["foot" + sd]); q["toe" + sd] = euler(14 * k, 0, 0) * q["foot" + sd]
         self.apply(); self.np.setShaderInput("blood", s("blood", 0.0 if alive else 1.0, 3))

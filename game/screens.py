@@ -1,4 +1,4 @@
-# Ballast 1.3.0
+# Ballast 1.4.0
 """The pages outside the night itself: menu, joining, lobby, settings, descent, result. Plain words on black, left aligned."""
 import math
 import random
@@ -12,7 +12,7 @@ from . import shared as S
 from .ui import BONE, CENTER, DIM, GREEN, INK, LEFT, LINE, OFF, RED, RIGHT, WHITE, Button, Entry, Label, Rect, Shade, Slider
 
 HOW = [("The job", "Each night your old research boat sits in a deeper cave. Collect specimens with the claw arm and the core drill, and record sounds on the hydrophone. Carry everything to the lab. When you have enough, pull the ballast lever in the control room and stay alive until you surface."),
-       ("The boat", "The generator charges the battery but it is loud. The scrubber cleans the air until its filter is used up. Leaks flood rooms and trip breakers. The helm screen in the control room shows it all."),
+       ("The boat", "The generator charges the battery but it is loud. The scrubber cleans the air until its filter is used up. Leaks grow until somebody patches them, and they flood rooms. Shut the doors to hold the water back. The helm screen in the control room shows it all."),
        ("The other one", "Something black and very tall lives outside. It gets in through the moon pool, the vents, the windows, flooded rooms and the hatch in the corridor. Most of these you can stop if you hear it in time. It hears running, drilling and the generator. It remembers where you hide. Light in its eyes and burning flares push it back, but not for long."),
        ("If you die", "You watch through the security cameras until the next night. You can tap on their speakers to warn the others, or to draw it away.")]
 KEYS = [("W A S D", "Walk"), ("Shift", "Run"), ("C", "Crouch"), ("E", "Use, take, open"), ("F", "Flashlight"), ("G", "Drop a flare"), ("H", "Use a bandage"), ("R", "Throw a noise maker, from night 2"), ("V", "Motion tracker, from night 4"), ("X", "Wedge a closed door, from night 6"), ("Q", "Drop what you carry"), ("T", "Talk on the intercom"), ("Space", "Hold your breath while hiding"), ("Esc", "Pause menu"), ("F11", "Full screen")]
@@ -101,7 +101,7 @@ class Screens:
     def draw_lobby(self):
         g, s = self.g, self.g.st; key = str((s.night, s.top, s.money, s.up, s.need, [(p.id, p.name) for p in s.players.values()]))
         if key == self.key: return
-        self.open("lobby"); self.key = key; from .client import cave; from .view import TEAM; c, d = cave(s.night); a, b = s.need; self.title(f"Night {s.night}"); self.text(f"{c}, {d} meters down", self.x, .67, .054, DIM); self.text(f"The company wants {a} specimens and {b} recording{'s' * (b > 1)}.", self.x, .575, .048); s.night in S.NEW and self.text(f"New {'tonight' if s.night == s.top else 'in this night'}: {S.NEW[s.night][0].lower()}", self.x, .505, .048, GREEN); y = .41; first = min(s.players, default=0); self.text("Crew", self.x, y, .054, BONE, "bold")
+        self.open("lobby"); self.key = key; from .client import cave; from .view import TEAM; c, d = cave(s.night); a, b = s.need; self.title(f"Night {s.night}"); self.text(f"{c}, {d} meters down", self.x, .67, .054, DIM); self.text(f"The company wants {a} specimens and {b} recording{'s' * (b > 1)}.", self.x, .575, .048); s.night in S.NEW and self.text(f"New {'tonight' if s.night == s.top else 'in this night'}: {S.NEW[s.night][0].lower()}", self.x, .505, .048, GREEN); s.night < s.top and self.text("You have what you had when you first came to this night.", self.x, .435 if s.night in S.NEW else .505, .044, DIM); y = .41 if s.night == s.top else .33; first = min(s.players, default=0); self.text("Crew", self.x, y, .054, BONE, "bold")
         if s.me == first and s.top > 1:                       # the host may go back to any night the crew has reached
             for t, n, x in (("Previous", s.night - 1, .56), ("Next", s.night + 1, .86)): self.button(t, self.x + x, .765, lambda n=n: g.send(dict(k="choose", n=n)), .052, 1 <= n <= s.top)
         for i, p in sorted(s.players.items()): y -= .068; Rect(self.ui, self.x, y + .002, self.x + .016, y + .034, TEAM[i % 6] + (1,)); self.text(p.name + (" is the host" if i == first and len(s.players) > 1 else ""), self.x + .04, y, .048)
@@ -114,7 +114,7 @@ class Screens:
         else: self.text(f"Waiting for {s.players[first].name if first in s.players else 'the host'} to start", self.x, -.88, .054, DIM)
         self.button("Leave", self.x + (.42 if s.me == first else .95), -.88, g.leave, .060); x = .26; r = self.ar - .20; self.text("Refit", x, .76, .070, BONE, "bold"); self.text(f"{s.money} to spend", r, .76, .054, GREEN if s.money else DIM, align=RIGHT); y = .63
         for k, (n, price, top, t) in S.SHOP.items():
-            l = s.up.get(k, 0); cost = price * (l + 1); full = l >= top; self.button(n, x, y, lambda k=k: g.send(dict(k="buy", i=k)), .052, not full and s.money >= cost); self.text(t, x, y - .046, .044, DIM); self.text("Fitted" if full else f"{cost}", r, y, .050, DIM if full else BONE if s.money >= cost else OFF, align=RIGHT); self.text(f"{l} of {top}", r - .20, y, .046, DIM, align=RIGHT) if l else None; y -= .158
+            l = s.up.get(k, 0); full = l >= top; cost = 0 if full else S.cost(k, l); self.button(n, x, y, lambda k=k: g.send(dict(k="buy", i=k)), .052, not full and s.money >= cost); self.text(t, x, y - .046, .044, DIM); self.text("Fitted" if full else f"{cost}", r, y, .050, DIM if full else BONE if s.money >= cost else OFF, align=RIGHT); self.text(f"{l} of {top}", r - .20, y, .046, DIM, align=RIGHT) if l else None; y -= .158
 
     def copy(self, ip):
         try: subprocess.run("clip", input=ip.encode(), creationflags=0x08000000, timeout=3); self.say("Copied. Send it to your friends.")
