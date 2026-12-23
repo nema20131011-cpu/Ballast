@@ -1,4 +1,4 @@
-# Ballast 1.4.0
+# Ballast 1.4.1
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -275,7 +275,7 @@ class World:
         if p.hide is not None: return self.unhide(p)
         i = int(m["i"]); q = S.HIDES[i]
         if math.hypot(q[3][0] - p.x, q[3][1] - p.y) > 1.7 or any(o.hide == i for o in self.players.values()): return
-        p.hide = i; p.x, p.y = q[0], q[1]; self.m.hide_use[i] += 1; self.emit(dict(k="hide", p=p.id, i=i)); self.noise(p.x, p.y, 3)
+        self.m.witness(p, i); p.hide = i; p.x, p.y = q[0], q[1]; self.m.hide_use[i] += 1; self.emit(dict(k="hide", p=p.id, i=i)); self.noise(p.x, p.y, 3)
 
     def on_pick(self, p, m):
         it = self.items.get(int(m["i"]))
@@ -414,7 +414,7 @@ class World:
 
     def on_leakfix(self, p, m):
         i = int(m["i"])
-        if self.ok(p) and i in self.leaks and math.hypot(S.LEAKS[i][0] - p.x, S.LEAKS[i][1] - p.y) < 2.4:
+        if self.ok(p) and i in self.leaks and math.hypot(S.LEAKS[i][0] - p.x, S.LEAKS[i][1] - p.y) < 2.9:
             self.leaks[i] = round(self.leaks[i] - S.LEAK_HIT, 2); self.worked[i] = self.time; self.noise(p.x, p.y, 6)
             if self.leaks[i] <= 0: del self.leaks[i]
             self.emit(dict(k="leak", i=i, s=self.leaks.get(i, 0))); self.env_t = 0
@@ -422,7 +422,7 @@ class World:
     def on_leakslip(self, p, m):
         """The wrench slipped, and the crack opens a little further."""
         i = int(m["i"])
-        if self.ok(p) and i in self.leaks and math.hypot(S.LEAKS[i][0] - p.x, S.LEAKS[i][1] - p.y) < 2.4: self.widen(i, .1 if i < S.CRACKS else .2); self.noise(p.x, p.y, 8)
+        if self.ok(p) and i in self.leaks and math.hypot(S.LEAKS[i][0] - p.x, S.LEAKS[i][1] - p.y) < 2.9: self.widen(i, .1 if i < S.CRACKS else .2); self.noise(p.x, p.y, 8)
 
     def widen(self, i, d): self.leaks[i] = min(S.LEAK_MAX if i < S.CRACKS else S.WINDOW_FLOW, self.leaks[i] + d)
 

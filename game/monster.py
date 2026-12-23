@@ -1,4 +1,4 @@
-# Ballast 1.4.0
+# Ballast 1.4.1
 """The Tenant. Runs only on the host. It lives outside, comes in, learns, and leaves when it is hurt or bored."""
 import math
 import random
@@ -37,6 +37,8 @@ class Monster:
         self.stay = 0.0; self.hits = 0; self.look_t = 0.0; self.info = 0
         self.heat = [0.0] * 8                                       # where the crew spends its time
         self.hide_use = [0] * len(S.HIDES)                          # it remembers favourite hiding places
+        self.saw = {}                                               # who it watched getting into which hiding place
+        self.spots = None; self.at = None                           # where it wants to look, and how long it has been standing in front of it
         self.checked = {}; self.drip = 0.0; self.told = 0.0
         self.entry = None; self.swim = 0.0
         self.visits = 0; self.faked = False
@@ -47,7 +49,7 @@ class Monster:
     # ------------------------------------------------------------------------------ helpers
     def set(self, mode, state=None):
         if mode != self.mode: self.mode, self.t = mode, 0.0
-        if state: self.state = state; self.t = 0.0
+        if state: self.state = state; self.t = 0.0; self.at = None
 
     def alive(self): return [p for p in self.w.players.values() if p.alive and p.ready]
     def dist(self, p): return math.hypot(p.x - self.x, p.y - self.y)
@@ -65,6 +67,11 @@ class Monster:
         if d > rng or (off > 75 and d > 1.6): return False
         return S.sees(self.x, self.y, p.x, p.y, self.w.door)
 
+    def witness(self, p, i):
+        """Somebody hides. Only if it is looking at them right now does it know where."""
+        if self.inside and self.can_see(p): self.saw[p.id] = i
+        else: self.saw.pop(p.id, None)
+
     def watched(self):
         """Is somebody looking straight at it?"""
         for p in self.alive():
@@ -74,7 +81,7 @@ class Monster:
     def go(self, x, y, speed, dt):
         """Walks the shortest path. Returns 'there', 'door' (something shut in the way) or None."""
         self.replan -= dt
-        if self.replan <= 0 or self.goal is None or (self.replan < .3 and math.hypot(self.goal[0] - x, self.goal[1] - y) > .5) or (not self.path and self.goal != (x, y)):
+        if self.replan <= 0 or self.goal is None or (self.replan < .3 and math.hypot(self.goal[0] - x, self.goal[1] - y) > .5) or not self.path:
             self.goal = (x, y); self.replan = .35 if speed > 2 else .9
             self.path, _ = S.path(self.x, self.y, x, y, self.w.door, pool_open=self.w.pool > .5)
         if not self.path: return "there"
@@ -411,7 +418,7 @@ class Monster:
         r = self.go(*self.seen, sp, dt)
         if r == "door": return self.bash("chase")
         if (r == "there" and self.lost > .3) or self.lost > 9:
-            if p and p.hide is not None and self.lost < 2.4: self.spots = [p.hide]          # it saw you get in
+            if p and p.hide is not None and self.lost < 6 and self.saw.get(p.id) == p.hide: self.spots = [p.hide]          # it saw you get in
             else: self.spots = None
             self.set(SEARCH, "search")
 
@@ -477,22 +484,26 @@ class Monster:
         p = self.notice()
         if p: return self.found(p)
         if self.spots is None:
+            self.mode = LOOK; self.speed = 0
+            if self.t < 1.6: return                                                # stands still and looks around the room first
             c = sorted((math.hypot(q[0] - self.x, q[1] - self.y), i) for i, q in enumerate(S.HIDES))
             self.spots = [i for d, i in c if d < 6 and self.r.random() < min(.95, .10 + self.hard("snoop") + .15 * self.hide_use[i]) and i not in self.checked][:2]
             self.mode = SEARCH
         if not self.spots:
             self.mode = LOOK; self.speed = 0
             for q in self.alive():                                             # breathing gives you away
-                if q.hide is not None and self.dist(q) < 2.4 and not q.breath and self.r.random() < dt * .4: self.spots = [q.hide]; self.path = []; return
+                if q.hide is not None and self.dist(q) < 2.4 and not q.breath and self.r.random() < dt * self.hard("breath"): self.spots = [q.hide]; self.path = []; return
             if self.t > 5 + self.r.random() * 3: self.begin(); self.target = None
             return
         i = self.spots[0]; q = S.HIDES[i]; d = math.hypot(q[3][0] - self.x, q[3][1] - self.y)
-        if d > .55 and not getattr(self, "at", None):
+        if d > .55 and self.at is None:
             self.mode = WALK; r = self.go(*q[3], 1.7, dt)
             if r == "door": return self.bash("search")
-            if r == "there": self.at = .01
+            if r == "there":
+                if d < 1.1: self.at = 0.0
+                else: self.spots.pop(0); self.path = []                             # no way to get there
             return
-        self.at = (getattr(self, "at", None) or 0) + dt; self.mode = SEARCH; self.speed = 0
+        self.at = (self.at or 0) + dt; self.mode = SEARCH; self.speed = 0
         self.h = turn(self.h, bearing(q[0] - self.x, q[1] - self.y), dt * 260)
         if self.at > 2.4:
             self.at = None; self.checked[i] = 1; self.spots.pop(0); self.t = 3; self.path = []

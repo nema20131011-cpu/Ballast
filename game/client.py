@@ -1,6 +1,7 @@
-# Ballast 1.4.0
+# Ballast 1.4.1
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
+import ctypes
 import gc
 import json
 import math
@@ -23,6 +24,10 @@ from .view import INKS, View
 
 clamp, smooth = work.clamp, work.smooth
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+try:
+    LONG2, LONG4 = ctypes.c_long * 2, ctypes.c_long * 4              # a point and a rectangle; ctypes.wintypes is not in the EXE
+    USER = ctypes.WinDLL("user32"); USER.GetForegroundWindow.restype = ctypes.c_void_p; USER.GetClientRect.argtypes = USER.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.c_void_p]; USER.ClipCursor.argtypes = [ctypes.c_void_p]
+except (AttributeError, OSError): USER = None                  # not Windows
 DEFAULTS = dict(name="", sens=.5, invert=False, fx=.9, music=.7, quality="High", full=False, fov=.45, bright=.5, shake=True, flash=True, ip="")
 CAVES = [("The Shelf", 214), ("The Throat", 386), ("The Chapel", 540), ("The Ribs", 702), ("The Well", 911), ("The Long Dark", 1120), ("The Nursery", 1381)]
 
@@ -52,7 +57,7 @@ class Me:
 
 class Game(ShowBase):
     def __init__(self, title="Ballast", save=None, offscreen=False):
-        super().__init__(windowType="offscreen" if offscreen else None); self.title = title; self.sub = False; self.savefile = save or os.path.join(HOME, "ballast_save.json"); self.setfile = os.path.join(HOME, "ballast_settings.json"); self.disableMouse(); self.setBackgroundColor(0, 0, 0); self.locked = False; self.offscreen = offscreen; self.cfg = dict(DEFAULTS); self.test_keys = set()
+        super().__init__(windowType="offscreen" if offscreen else None); self.title = title; self.sub = False; self.clip_t = 0.0; self.savefile = save or os.path.join(HOME, "ballast_save.json"); self.setfile = os.path.join(HOME, "ballast_settings.json"); self.disableMouse(); self.setBackgroundColor(0, 0, 0); self.locked = False; self.offscreen = offscreen; self.cfg = dict(DEFAULTS); self.test_keys = set()
         try:
             with open(self.setfile, encoding="utf8") as f: d = json.load(f); self.cfg.update({k: v for k, v in d.items() if k in DEFAULTS and type(v) in (type(DEFAULTS[k]), int, float, str, bool)})
         except (OSError, ValueError, AttributeError): pass
@@ -99,7 +104,7 @@ class Game(ShowBase):
 
     def window_event(self, win):
         self.windowEvent(win)
-        if win is self.win and not win.isClosed():
+        if win == self.win and not win.isClosed():                  # not "is": Panda3D sends a new object for the same window every time
             if not win.getProperties().getForeground() and self.locked and self.st.phase == "night": self.key_esc(force=True)
 
     def lock(self, on):
@@ -107,6 +112,16 @@ class Game(ShowBase):
         self.locked = on
         if self.offscreen: return
         p = WindowProperties(); p.setCursorHidden(on); p.setMouseMode(WindowProperties.M_confined if on else WindowProperties.M_absolute); self.win.requestProperties(p); self.center()
+
+        if not on and USER: USER.ClipCursor(None)
+
+    def hold_mouse(self):
+        """Keeps the mouse inside the window. Windows forgets that as soon as another program interferes, and then a click lands beside the window and pauses the game."""
+        if not USER or self.t < self.clip_t: return
+        self.clip_t = self.t + .2; h = self.win.getWindowHandle(); h = h and h.getIntHandle()
+        if not h or USER.GetForegroundWindow() != h: return
+        r, o = LONG4(), LONG2()
+        if USER.GetClientRect(h, ctypes.byref(r)) and USER.ClientToScreen(h, ctypes.byref(o)) and r[2] > 40 and r[3] > 40: USER.ClipCursor(ctypes.byref(LONG4(o[0] + 8, o[1] + 8, o[0] + r[2] - 8, o[1] + r[3] - 8)))
 
     def center(self):
         if not self.offscreen: self.win.movePointer(0, self.win.getXSize() // 2, self.win.getYSize() // 2)
@@ -254,8 +269,8 @@ class Game(ShowBase):
     def key_esc(self, force=False):
         if self.chat: self.close_chat()
         if self.st.phase == "night":
-            if self.panel and not force: return self.panel_close()
-            if self.job and not force and not self.me.held: return self.leave_job()
+            if self.panel and not force and not self.paused: return self.panel_close()
+            if self.job and not force and not self.paused and not self.me.held: return self.leave_job()          # coming back from the pause page keeps the work going
             if force and self.paused: return
             self.paused = not self.paused; self.lock(not self.paused); self.screens.pause() if self.paused else self.ui.page()
         elif self.st.phase in ("menu", "lobby", "result"): self.screens.back()
@@ -579,6 +594,7 @@ class Game(ShowBase):
     def look(self, sx=1.0):
         """Mouse movement since the last frame, in degrees."""
         if not self.locked or self.paused or self.offscreen: return 0.0, 0.0
+        self.hold_mouse()
         w = self.win; p = w.getPointer(0); cx, cy = w.getXSize() // 2, w.getYSize() // 2; dx, dy = p.getX() - cx, p.getY() - cy
         if dx or dy: w.movePointer(0, cx, cy)
         k = .028 + .20 * self.cfg["sens"] ** 2; return -dx * k * sx, (dy if self.cfg["invert"] else -dy) * k * sx

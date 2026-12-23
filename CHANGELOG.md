@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1
+
+- Fixed: after it broke down a door, the creature pulled people out of a locker from the doorway, without walking there.
+- It only knows which locker you are in if it saw you get in. Otherwise it stops, looks around the room and has to search. Hold your breath: it can hear you, and it hears better every night.
+- Fixed: a search that was interrupted could make it open the next locker at once.
+- Fixed: in a window, a click could land beside the game in the middle of a repair. The mouse now stays inside the window.
+- When another window comes to the front, the game shows the pause page. Continue goes on with the repair you were doing, it no longer throws it away.
+- Space works as well as the left mouse button when you patch a leak, and the game says so now.
+
 ## 1.4.0
 
 - Money and upgrades belong to the night. Go back to an earlier night and you have what you had when you first came to it: nothing on night 1. Later nights keep theirs until you win your way to them again.

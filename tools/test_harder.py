@@ -19,7 +19,7 @@ DEEP = 35
 # ---- every night is harder than the one before
 for k, (a, b, _) in S.HARD.items():
     v = [S.hard(k, n) for n in range(1, DEEP + 1)]; check(f"{k}: {v[0]:.2f} {v[1]:.2f} {v[2]:.2f} {v[4]:.2f} {v[6]:.2f} {v[9]:.2f} moves the same way every night", all((q < p) == (b < a) and q != p for p, q in zip(v, v[1:])) and abs(v[0] - a) < 1e-9)
-harder = dict(quiet=-1, need=-1, anger=1, pause=-1, prowl=1, chase=1, claw=1, recover=-1, grab=1, grip=1, dazzle=-1, snoop=1, miss=-1, door=-1, blow=-1, glare=1, wheel=-1, ram=1, ram2=1, leak=-1, wear=-1, flow=1, green=-1, hand=1)
+harder = dict(quiet=-1, need=-1, anger=1, pause=-1, prowl=1, chase=1, claw=1, recover=-1, grab=1, grip=1, dazzle=-1, snoop=1, miss=-1, breath=1, door=-1, blow=-1, glare=1, wheel=-1, ram=1, ram2=1, leak=-1, wear=-1, flow=1, green=-1, hand=1)
 check("and always towards harder", set(harder) == set(S.HARD) and all((S.HARD[k][1] - S.HARD[k][0]) * d > 0 for k, d in harder.items()), set(harder) ^ set(S.HARD))
 # ---- money and refit belong to the night
 f = os.path.join(tempfile.mkdtemp(), "s.json"); w = World(f, 1); w.join(0, "A"); buy = lambda k: w.handle(0, dict(k="buy", i=k)); go = lambda n: w.handle(0, dict(k="choose", n=n))

@@ -1,4 +1,4 @@
-# Ballast 1.4.0
+# Ballast 1.4.1
 """The jobs on board: claw arm, core drill, hydrophone, water sampler, microscope, patching leaks, and tearing yourself loose."""
 import math
 import random
@@ -180,7 +180,7 @@ class Leak(Job):
     def __init__(self, g, i): self.i = i; self.win = i >= S.CRACKS; super().__init__(g)
     def start(self):
         self.ring = Ring(self.ui, 0, 0, .20, self.np); self.ring.arc("o", 0, 360, 1, LINE, 3); self.a = 0.0; self.wait = 0.0; self.top = S.WINDOW_FLOW if self.win else max(.4, self.g.st.leaks.get(self.i, 1)); self.new(); self.label("Seal the window" if self.win else "Patch the leak", 0, .27, .05, BONE, "bold", CENTER, strip=True)
-        self.rect(-.215, -.315, .215, -.27, INK); self.rect(-.20, -.30, .20, -.285, (1, 1, 1, .12)); self.f = self.rect(-.20, -.30, -.20, -.285, BONE); self.keys("Click when the hand is in the green. E to let go."); self.win and self.label("The water pushes back when you stop. Two people are faster.", 0, -.39, .046, BONE, "text", CENTER, strip=True)
+        self.rect(-.215, -.315, .215, -.27, INK); self.rect(-.20, -.30, .20, -.285, (1, 1, 1, .12)); self.f = self.rect(-.20, -.30, -.20, -.285, BONE); self.keys("Click or press Space when the hand is in the green. E to let go."); self.win and self.label("The water pushes back when you stop. Two people are faster.", 0, -.39, .046, BONE, "text", CENTER, strip=True)
 
     def new(self): self.c = (self.a + random.uniform(120, 260)) % 360; self.w = S.hard("green", self.g.st.night) * (.85 if self.win else 1); self.d = random.choice((-1, 1)) * (38 if self.win else 0); self.zone()
     def zone(self): self.ring.arc("z", self.c - self.w, self.c + self.w, 1, GREEN, 9)
@@ -189,7 +189,7 @@ class Leak(Job):
         self.t += dt; self.wait = max(0, self.wait - dt); self.a = (self.a + dt * S.hard("hand", self.g.st.night)) % 360; self.f.box(-.20, -.30, -.20 + .40 * clamp(1 - self.g.st.leaks.get(self.i, 0) / self.top), -.285)
         if self.d: self.c = (self.c + self.d * dt) % 360; self.zone()
         self.ring.hand("h", self.a, .72, 1.12, RED if self.wait > 0 else BONE, 5); x, y = S.LEAKS[self.i][:2]
-        if self.i not in self.g.st.leaks or math.hypot(self.g.me.x - x, self.g.me.y - y) > 2.3: self.over = True
+        if self.i not in self.g.st.leaks or math.hypot(self.g.me.x - x, self.g.me.y - y) > 2.7: self.over = True
 
     def click(self):
         if self.wait > 0: return

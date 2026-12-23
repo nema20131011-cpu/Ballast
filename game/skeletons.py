@@ -1,4 +1,4 @@
-# Ballast 1.4.0
+# Ballast 1.4.1
 """Joint positions of the two bodies in their rest pose (metres, facing +y). Shared by the modelling tool and the animation."""
 
 

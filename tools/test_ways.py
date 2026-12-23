@@ -54,4 +54,25 @@ for way in ("window", "hatch", "water"):
     w = world(4); w.leaks[8] = .5; w.flood[S.LAB] = .3; force(w, way); run(w, 2); check(f"current through the hull stops it at the {way}", w.m.shock() and w.m.state == "out" and not w.m.inside and w.m.wet == -1 and w.m.turn == 0); run(w, 2)
 w = world(2); w.m.set(M.PORTHOLE, "porthole"); w.m.x, w.m.y, w.m.z = -4.35, 1.5, 1.5; run(w, 12); check("looking in through a window still ends", w.m.state == "out" and w.m.z == 0, w.m.state)
 w = world(5); w.broken = [1]; json.dumps(w.env()); w.handle(0, dict(k="hold", x=[[]])); check("the state can be sent", True)
+# ---- lockers: it only knows where you are if it saw you get in
+def hidden(night, seed, hide, door, out, shut=True, breath=False):
+    """Somebody hides behind a door while it is outside. Returns (when the door broke, when it opened the locker, how far away it stood)."""
+    w = world(night, 2, seed); w.players[1].alive = False; w.door_t = [0.0] * 9; w.door = [0.0] * 9; p = w.players[0]; q = S.HIDES[hide]; p.x, p.y = q[3]; m = w.m; m.inside = True; m.x, m.y, m.z = *out, 0; m.h = 0; m.target = p; m.seen = q[3]; m.lost = .2; m.set(M.CHASE, "chase")
+    if not shut: w.door_t[door] = w.door[door] = 1.0; m.h = M.bearing(p.x - m.x, p.y - m.y)
+    w.handle(0, dict(k="hide", i=hide)); w.out = []; broke = 0 if not shut else None; t0 = w.time
+    p.breath = breath
+    while w.time - t0 < 40 and (broke is None or w.time - t0 - broke < 14):
+        w.step(.05)
+        for _, e in w.out:
+            if e["k"] == "doorbreak" and broke is None: broke = w.time - t0
+            if e["k"] in ("lockeropen", "sniff"): h = S.HIDES[hide][3]; return broke, w.time - t0, math.hypot(m.x - h[0], m.y - h[1])
+        w.out = []
+    return broke, None, 0
+CASE = [(0, 0, (0, -7.2)), (1, 2, (-.3, -5.6)), (2, 3, (-.3, 2.6)), (3, 5, (.3, 5.4)), (4, 1, (0, 7.2))]
+for night in (2, 5, 8):
+    r = [hidden(night, s, *c) for c in CASE for s in range(8)]; b = sum(hidden(night, s, *c, True, True)[1] is not None for c in CASE for s in range(8)); f = [q for q in r if q[1] is not None]; soon = min((q[1] - q[0] for q in f), default=99)
+    check(f"night {night}: hidden behind a door it broke down: found {len(f)} of {len(r)} times, {b} when they hold their breath, never before {soon:.1f} s, never from further than {max([q[2] for q in f] or [0]):.1f} m", len(f) < len(r) * .85 and soon > 4 and all(q[0] is not None for q in r) and all(q[2] < 1.2 for q in f))
+r = [hidden(3, s, 2, 3, (-1.9, 3.2), False) for s in range(8)]; check("if it sees you get in, it opens that locker", all(q[1] is not None and q[2] < 1.2 for q in r), r)
+w = world(3); m = w.m; p = w.players[0]; p.hide = 2; p.x, p.y = S.HIDES[2][:2]; m.inside = True; m.x, m.y = -2.0, -6.9; m.set(M.SEARCH, "search"); m.at = 2.3; m.set(M.CHASE, "chase"); m.set(M.SEARCH, "search"); m.spots = [2]; run(w, .5); check("a stopped search starts again from the beginning", p.hide == 2 and m.at is None)
+w = world(3); m = w.m; m.inside = True; m.x, m.y = 0, -7; m.set(M.WALK, "prowl"); m.go(0, 6, 2, .05); m.path = []; check("a forgotten path is not an arrival", m.go(0, 6, 2, .05) != "there")
 print("ALL GOOD" if not bad else f"{len(bad)} FAILED: {bad}"); sys.exit(bool(bad))

@@ -1,9 +1,9 @@
-# Ballast 1.4.0
+# Ballast 1.4.1
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
@@ -217,6 +217,7 @@ HARD = {  # what: (on night 1, where it is heading, how fast it gets there). It 
     "grab": (.22, .60, .10), "grip": (12, 24, .09),            # how often it grabs you, and how hard you have to pull
     "dazzle": (3.7, .8, .15),            # seconds of flashlight before it stops caring
     "snoop": (.06, .85, .10), "miss": (.50, .04, .13),         # looks into lockers, and overlooks somebody who holds their breath
+    "breath": (.10, .60, .08),           # chance per second that it hears you breathe in there
     "door": (1.0, .50, .07),             # how long doors, the pool cover and the black water hold it up
     "blow": (2.2, 1.2, .09), "glare": (1.6, 4.5, .06), "wheel": (15, 8, .05),     # windows and the hatch
     # the boat
