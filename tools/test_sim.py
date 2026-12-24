@@ -1,4 +1,5 @@
-"""Plays whole nights with robot crews, without graphics. py -3 tools/test_sim.py [seeds] [nights 1,2,3] [players 1,3] [gear: 1 = use what the nights unlock] [workers]"""
+"""Plays whole nights with robot crews, without graphics. py -3 tools/test_sim.py [seeds] [nights 1,2,3] [players 1,3] [gear: 1 = use what the nights unlock] [workers]
+BALLAST_SKILL=2 plays like a good crew, .8 like a clumsy one."""
 import sys, os, json, math, random, collections, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from concurrent.futures import ProcessPoolExecutor
@@ -158,7 +159,7 @@ def night(a):
 if __name__ == "__main__":
     seeds = int(sys.argv[1]) if len(sys.argv) > 1 else 6; first = int(os.environ.get("BALLAST_SEED", 0))          # several parts can run side by side with different first seeds
     nums = lambda i, d: tuple(map(int, sys.argv[i].split(","))) if len(sys.argv) > i else d; nights, crews, gear, workers = nums(2, (1, 2, 3, 5, 7)), nums(3, (1, 3)), nums(4, (1,))[0], nums(5, (4,))[0]
-    jobs = [(s, n, k, .8, bool(gear)) for n in nights for k in crews for s in range(first, first + seeds)]
+    jobs = [(s, n, k, float(os.environ.get("BALLAST_SKILL", .8)), bool(gear)) for n in nights for k in crews for s in range(first, first + seeds)]
     with ProcessPoolExecutor(workers) as ex: R = list(ex.map(night, jobs))
     tot = collections.Counter(); st = collections.Counter(); modes = set()
     for n in nights:

@@ -1,9 +1,9 @@
-# Ballast 1.4.1
+# Ballast 1.5.0
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
@@ -146,7 +146,7 @@ NEW = {  # night: (what the crew gets, how it works), what the creature has lear
     2: ("Noise maker", "On the supply shelf. Throw it with R. It rings, and the creature goes to look.", "It breaks windows to get in. Shine on it and it lets go. It also hangs from ceilings and reaches out of vents."),
     3: ("Water sampler", "In the sampling bay. A bottle of water counts as a specimen, and the pump is quiet.", "It rises out of flooded rooms, so patch the leaks. It can grab you, and it writes messages with your friends' names."),
     4: ("Motion tracker", "Take it out with V. It shows what moves near you, but it beeps.", "It opens the hatch in the corridor. Hold the wheel to keep it shut. It also cuts the lights before it comes in."),
-    5: ("Microscope", "On the bench in the lab. A specimen you have studied counts as two.", "It breaks things in the engine room."),
+    5: ("Microscope", "On the bench in the lab. A specimen you have studied counts as two, so the company wants more.", "It breaks things in the engine room. From tonight on the creature, the sea and the boat are all much worse."),
     6: ("Door wedges", "On the supply shelf. Look at a closed door and press X. The door holds three times as long.", "Sometimes it only pretends to leave. It now takes three flares to drive it out."),
     7: ("Harpoon gun", "On the wall in the control room. One shot. A hit drives the creature out of the boat.", "It is faster now."),
 }
@@ -228,13 +228,17 @@ HARD = {  # what: (on night 1, where it is heading, how fast it gets there). It 
 }
 
 
+DEEP = 5                                 # the microscope makes specimens count double, so from this night on the company wants half as many again ...
+JUMP = 2                                 # ... and every danger is that of a night this much deeper
+
+
 def hard(what, night):
-    a, b, k = HARD[what]; return b + (a - b) * math.exp(-k * (night - 1))
+    night += JUMP if night >= DEEP else 0; a, b, k = HARD[what]; return b + (a - b) * math.exp(-k * (night - 1))
 
 
 def quota(night, players):
     """(physical samples, sound samples) needed to be paid."""
-    return 2 + min(3, night // 4) + max(0, players - 1), 1 + min(3, (night + 1) // 4) + max(0, players - 2)
+    a = 2 + min(3, night // 4) + max(0, players - 1); return math.ceil(a * 1.5) if night >= DEEP else a, 1 + min(3, (night + 1) // 4) + max(0, players - 2)
 
 
 def room_at(x, y):

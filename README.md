@@ -47,7 +47,7 @@ If you survive, the next night brings something new. The descent tells you how i
 | 6 | Door wedges: a closed door holds three times as long | The lamps are weak |
 | 7 | Harpoon gun: one shot that drives the creature out | Black eggs everywhere. It wants them back |
 
-The creature learns new things as well.
+The creature learns new things as well. Night 5 is where it gets serious: the company wants half as many specimens again, and the creature, the leaks and the repairs get much harder at once.
 
 In the lobby the host can go back to any night you have reached, with **Previous** and **Next** beside the night's name. Your progress stays, but the money and the upgrades are the ones you had when you first came to that night. On night 1 that is nothing.
 

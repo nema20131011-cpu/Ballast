@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- From night 5 on the game is much harder. The microscope made every specimen count as two, which made night 5 easier than night 4.
+- The company wants half as many specimens again from night 5 on, so four players need 9 instead of 6.
+- Everything dangerous makes a big jump on night 5 instead of a small step: how soon and how often the creature comes, how fast it is, how hard it hits, how soon it gets used to the flashlight, how well it searches lockers, how often the boat leaks, how fast the water comes in and how hard repairs are. After that every night still gets harder.
+- Nights 1 to 4 have not changed.
+
 ## 1.4.1
 
 - Fixed: after it broke down a door, the creature pulled people out of a locker from the doorway, without walking there.

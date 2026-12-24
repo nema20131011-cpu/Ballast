@@ -1,4 +1,4 @@
-# Ballast 1.4.1
+# Ballast 1.5.0
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math

@@ -1,4 +1,4 @@
-# Ballast 1.4.1
+# Ballast 1.5.0
 """The pages outside the night itself: menu, joining, lobby, settings, descent, result. Plain words on black, left aligned."""
 import math
 import random

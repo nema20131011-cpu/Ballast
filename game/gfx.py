@@ -1,4 +1,4 @@
-# Ballast 1.4.1
+# Ballast 1.5.0
 """Rendering on top of Panda3D: loads the models, keeps the light list, runs the picture through the post effects."""
 import math
 import os
