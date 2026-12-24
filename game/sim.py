@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """The rules of the game. Runs on the host only, knows nothing about graphics or sockets."""
 import json
 import math
@@ -75,6 +75,7 @@ class World:
     # ------------------------------------------------------------------------------ a new night
     def reset(self):
         self.time = 0.0; self.broken = []                       # windows it has come through
+        self.hatch = 0.0                                        # how far the hatch stands open
         self.door_t = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0]; self.door = list(self.door_t)
         self.pool = self.pool_t = 0.0
         self.cap = 100 * (1 + .25 * self.up.get("cells", 0)); self.batt = self.cap * .8
@@ -296,8 +297,8 @@ class World:
         self.flares.append(dict(x=round(x, 2), y=round(y, 2), t=20.0)); self.emit(dict(k="flare", x=round(x, 2), y=round(y, 2), p=p.id)); self.noise(x, y, 7)
 
     def on_hold(self, p, m):
-        """Somebody holds the wheel of the hatch."""
-        if self.ok(p) and p.hide is None and self.m.state == "hatch" and math.hypot(S.HATCH[0] - p.x, S.HATCH[1] - p.y) < 1.7: p.holding = self.time; self.noise(p.x, p.y, 4, p)
+        """Somebody holds the wheel of the hatch, to keep it shut or to wind it shut again."""
+        if self.ok(p) and p.hide is None and (self.m.state == "hatch" or self.hatch > 0) and math.hypot(S.HATCH[0] - p.x, S.HATCH[1] - p.y) < 1.7: p.holding = self.time; self.noise(p.x, p.y, 4, p)
 
     def on_lure(self, p, m):
         """Throws a ringing alarm clock as far as the room allows, at most six metres."""
@@ -510,13 +511,20 @@ class World:
         # water
         weld = 1 - .12 * self.up.get("welds", 0); flow = .0105 * S.hard("flow", self.night) * weld
         for i, s in self.leaks.items():
-            self.flood[S.LEAKS[i][3]] += dt * flow * s; self.hull -= dt * .013 * s
+            r_ = S.LEAKS[i][3]; self.flood[r_] += dt * flow * s * S.MEAN / S.AREA[r_]; self.hull -= dt * .013 * s
             if i < S.CRACKS: self.widen(i, dt * .0035 * weld)                                     # the water works on every crack
             elif self.time - self.worked.get(i, -99) > 5: self.widen(i, dt * .05)                 # and pushes everything out of a window that nobody is holding
-        for i, d in enumerate(S.DOORS):
-            a, b = d[3], d[4]; k = (self.flood[a] - self.flood[b]) * min(1, dt * (.35 if self.door[i] > .3 else .012)) * .5
-            self.flood[a] -= k; self.flood[b] += k
-        wet = sum(self.flood); pull = min(1, dt * .022 / wet) if self.pump and wet > 0 else 0      # one pump for the whole boat
+        if self.hatch > 0:
+            self.flood[S.CORRIDOR] = min(S.FLOOD_MAX, self.flood[S.CORRIDOR] + dt * flow * S.HATCH_FLOW * self.hatch * S.MEAN / S.AREA[S.CORRIDOR])
+            hold = 0 if self.m.state == "lower" else sum(self.time - p.holding < .5 for p in ps)               # not while it hangs in the opening
+            self.hatch = min(1.0, self.hatch + dt * (-hold / 7 * S.hard("wheel", self.night) / S.HARD["wheel"][0] if hold else .05))          # the sea pushes it open again
+            if self.hatch <= 0: self.hatch = 0.0; self.emit(dict(k="hatchshut")); self.noise(*S.HATCH, 9); self.env_t = 0
+        for i, d in enumerate(S.DOORS):                                                        # through every open door until it stands equally high on both sides
+            a, b = d[3], d[4]; h = self.flood[a] - self.flood[b]
+            if abs(h) < 1e-5: continue
+            u, v = S.AREA[a], S.AREA[b]; q = min(S.spill(self.flood[a], self.flood[b], max(S.SEAM, self.door[i])) * dt, abs(h) * u * v / (u + v)) * (1 if h > 0 else -1)
+            self.flood[a] -= q / u; self.flood[b] += q / v
+        wet = sum(f * a for f, a in zip(self.flood, S.AREA)) / S.MEAN; pull = min(1, dt * .022 / wet) if self.pump and wet > 0 else 0      # one pump for the whole boat
         for i in range(7):
             self.flood[i] = max(0, min(S.FLOOD_MAX, self.flood[i] * (1 - pull)))
             if self.pump and self.flood[i] < .004: self.flood[i] = 0.0
@@ -610,7 +618,7 @@ class World:
                     sc=self.scrub, pu=self.pump, fl=self.floods, hu=round(self.hull, 1), w=[round(v, 3) for v in self.flood], got=self.got, need=self.need, pay=self.pay,
                     st=self.stock, sh=round(self.shock_cd), asc=None if self.ascend is None else round(self.ascend, 1), busy=self.busy, ao=self.arm_out > 0,
                     cb={k: round(c["b"], 1) for k, c in self.contacts.items()}, inn=self.m.inside, bo=self.blackout > 0, wd=self.wedge, lk={i: round(s, 2) for i, s in self.leaks.items()}, gas=list(self.gas), wc=round(self.water_cd),
-                    bw=self.broken, cr=[self.m.ph, self.m.blows] if self.m.state == "window" else None, blk=self.m.wet, hw=round(self.m.turn, 2))
+                    bw=self.broken, cr=[self.m.ph, self.m.blows] if self.m.state == "window" else None, blk=self.m.wet, hw=round(self.m.turn, 2), ho=round(self.hatch, 2))
 
     def snap(self):
         db = 0

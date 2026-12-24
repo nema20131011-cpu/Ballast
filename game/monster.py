@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """The Tenant. Runs only on the host. It lives outside, comes in, learns, and leaves when it is hurt or bored."""
 import math
 import random
@@ -229,7 +229,7 @@ class Monster:
         if n >= 2 or self.visits == 2: ways["vent"] = 3.0
         if n >= 2 and whole: ways["window"] = 4.5
         if wet: ways["water"] = 5.0
-        if n >= 4: ways["hatch"] = 3.5
+        if n >= 4: ways["hatch"] = 8.0 if self.w.hatch > .3 else 3.5                              # an open hatch is an invitation
         if self.entry in ways: ways[self.entry] *= .3
         way = self.entry = self.r.choices(list(ways), list(ways.values()))[0]
         if n >= 4 and self.r.random() < .75:                                                    # the lights go out before it comes
@@ -242,6 +242,7 @@ class Monster:
             self.ph = max(whole, key=lambda i: (1 + self.heat[S.PORTHOLES[i][3]] / (1 + max(self.heat)) * 3) * self.r.random()); q = S.PORTHOLES[self.ph]
             self.x, self.y, self.z, self.h = q[0] * 4.35, q[1], q[2], 90 * q[0]; self.blows = 0; self.glare = 0.0; self.bang = 1.8; self.set(WINDOW, "window"); self.ev("window", i=self.ph)
         elif way == "water": self.wet = max(wet, key=lambda r: self.heat[r] * self.r.uniform(.5, 1.5)); self.set(HIDDEN, "seep"); self.ev("seep", r=self.wet)
+        elif way == "hatch" and self.w.hatch > .3: self.come_down()
         elif way == "hatch": self.turn = .12; self.set(HIDDEN, "hatch"); self.ev("hatch")
         else:
             self.set(HIDDEN, "vents"); self.duct = [self.r.randrange(len(S.VENTS)) for _ in range(self.r.randint(2, 4))]
@@ -294,10 +295,13 @@ class Monster:
         hold = [p for p in self.alive() if self.w.time - p.holding < .5]
         self.turn += dt * (1 / (self.hard("wheel") + 3 * self.w.up.get("bolts", 0)) - len(hold) / 8.5)
         if self.turn <= 0: return self.driven("hatch")
-        if self.turn >= 1:
-            self.inside = True; self.x, self.y, self.z, self.h = *S.HATCH, 0, 180.0; self.set(LOWER, "lower"); self.ev("hatchopen")
-            for p in self.alive():
-                if self.dist(p) < .9 and p.hide is None: self.w.hurt(p, 30, "claw", self.x, self.y)
+        if self.turn >= 1: self.come_down()
+
+    def come_down(self):
+        """The sea comes in behind it, and nobody shuts the hatch but the crew."""
+        self.inside = True; self.x, self.y, self.z, self.h = *S.HATCH, 0, 180.0; self.set(LOWER, "lower"); self.ev("hatchopen"); self.w.hatch = 1.0; self.w.env_t = 0
+        for p in self.alive():
+            if self.dist(p) < .9 and p.hide is None: self.w.hurt(p, 30, "claw", self.x, self.y)
 
     def s_lower(self, dt):
         if self.t > 4.3: self.turn = 0.0; self.begin()

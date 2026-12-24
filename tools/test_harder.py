@@ -60,6 +60,19 @@ def seal(people, every, miss=0, night=2):
 a, b, c = seal(1, 1.5), seal(2, 1.5), seal(1, 1.7, 3); check(f"one perfect player {a}, two {b}, one who slips every third time {c}", 20 < a[0] < 26 and b[0] < a[0] * .6 and c[0] > 45, (a, b, c))
 w = world(2); w.open_leak(W, 3); at(w, 0, W); [w.handle(0, dict(k="leakfix", i=W)) for _ in range(10)]; run(w, 4.5); v = w.leaks[W]; run(w, 20); check("the water pushes back when nobody holds it", v < 1.05 and w.leaks[W] > 1.9, (v, w.leaks))
 w = world(2); w.broken = [2]; check("the state can be sent", bool(json.dumps(w.env())) and "lk" in w.env())
+# ---- water finds its level
+volume = lambda w: sum(f * a for f, a in zip(w.flood, S.AREA))
+def still(doors, **water):
+    w = world(1, 1); w.players[0].hp = 1e9; w.hull = 1e6; w.door_t = [float(i in doors) for i in range(9)]; w.door = list(w.door_t); w.flood = [water.get(f"r{i}", 0.0) for i in range(7)]; return w
+w = still({3, 5}, r2=2.0); a = volume(w); run(w, 10); q = [w.flood[i] for i in (2, 4, 6)]; check(f"ten seconds after the doors open it is nearly level {[round(f, 2) for f in w.flood]}", max(q) - min(q) < .25)
+run(w, 40); q = [w.flood[i] for i in (2, 4, 6)]; check(f"then it stands equally high in all three rooms {[round(f, 3) for f in w.flood]}", max(q) - min(q) < .01 and abs(q[0] - 2 * S.AREA[2] / (S.AREA[2] + S.AREA[4] + S.AREA[6])) < .12)
+check("rooms behind shut doors stay almost dry", max(w.flood[i] for i in (0, 1, 3, 5)) < .1); check(f"and no water is lost or made {a:.2f} {volume(w):.2f}", abs(volume(w) - a) < 1e-6)
+w = still(set(range(9)), r5=1.5); a = volume(w); run(w, 60); check(f"with every door open it spreads through the whole boat {[round(f, 3) for f in w.flood]}", max(w.flood) - min(w.flood) < .01 and abs(volume(w) - a) < 1e-6)
+w = still({2}, r1=1.0); h = []
+for _ in range(400): w.step(.05); h.append(w.flood[1] - w.flood[6])
+check("the levels meet without swinging back and forth", min(h) > -1e-6 and all(p >= q - 1e-9 for p, q in zip(h, h[1:])))
+w = world(2, 1); w.door_t = w.door = [0.0] * 9; w.open_leak(1, 1.0); run(w, 20); a = w.flood[0]; w = world(2, 1); w.door_t = w.door = [0.0] * 9; w.open_leak(8, 1.0); run(w, 20); check(f"the same leak fills a small room faster than a big one {w.flood[3]:.2f} {a:.2f}", w.flood[3] > 2.5 * a)
+full, dry = [0, 0, 1.3, 0, 0, 0, .1], [1.0] * 9; u, v = S.stream(-.4, 2.6, full, dry); check("the current pushes you away from the wave", u > .8 and abs(v) < .01, (u, v)); u, v = S.stream(-1.8, 3.4, full, dry); check("and drags you to the door on the other side", u > .3 and v < -.2, (u, v)); check("no current through a shut door, or between equal levels", S.stream(-.4, 2.6, full, [0.0] * 9) == (0, 0) and S.stream(-.4, 2.6, [.7] * 7, dry) == (0, 0))
 # ---- the whole boat fills up
 w = world(2, 1); w.door_t = [0.0] * 9; w.door = [0.0] * 9; w.open_leak(W, 3); run(w, 40); r = S.LEAKS[W][3]; check("behind shut doors the water stays in one room", w.flood[r] > .6 and max(f for i, f in enumerate(w.flood) if i != r) < .25, [round(f, 2) for f in w.flood])
 w = world(2, 1); w.door_t = [1.0] * 9; w.door = [1.0] * 9; w.open_leak(W, 3); run(w, 40); check("through open doors it goes everywhere", min(w.flood) > .04 and max(w.flood) < .45, [round(f, 2) for f in w.flood])

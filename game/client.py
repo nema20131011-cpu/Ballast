@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """The player's side of the game: movement, camera, what the host tells us, and the head-up display."""
 import collections
 import ctypes
@@ -52,7 +52,7 @@ class State:
 class Me:
     """The local player's body and controls."""
     def __init__(self): self.battery = 1.0; self.reset()
-    def reset(self): self.x = self.y = 0.0; self.h = 0.0; self.p = 0.0; self.eye = 1.62; self.crouch = False; self.runs = False; self.run = 0.0; self.stam = 1.0; self.torch = True; self.light = 0.0; self.beam = V(0, 1, 0); self.bob = 0.0; self.stride = 0.0; self.hands = False; self.tracker = False; self.beep = 0.0; self.item = 0; self.held = False; self.using = False; self.dead = False; self.hide = -1; self.breath = False; self.air = 1.0; self.gasp = 0.0; self.vx = self.vy = 0.0; self.placed = False; self.roll = 0.0; self.dip = 0.0; self.charge = 0.0; self.lh = self.lp = 0.0; self.battery = 1.0; self.pant = 0.0
+    def reset(self): self.tow = (0.0, 0.0); self.x = self.y = 0.0; self.h = 0.0; self.p = 0.0; self.eye = 1.62; self.crouch = False; self.runs = False; self.run = 0.0; self.stam = 1.0; self.torch = True; self.light = 0.0; self.beam = V(0, 1, 0); self.bob = 0.0; self.stride = 0.0; self.hands = False; self.tracker = False; self.beep = 0.0; self.item = 0; self.held = False; self.using = False; self.dead = False; self.hide = -1; self.breath = False; self.air = 1.0; self.gasp = 0.0; self.vx = self.vy = 0.0; self.placed = False; self.roll = 0.0; self.dip = 0.0; self.charge = 0.0; self.lh = self.lp = 0.0; self.battery = 1.0; self.pant = 0.0
 
 
 class Game(ShowBase):
@@ -75,10 +75,11 @@ class Game(ShowBase):
         """Draws everything once behind the loading text. Otherwise the graphics driver prepares the creature's shader at the moment it first appears, and the picture stands still right then."""
         self.busy_text("Checking the lights"); g, T = self.g, self.view.ten; C = rig.Crew(g, (.5, .5, .5)); T.show(True); extra = []; step, T.on_step = T.on_step, lambda *a: None; cover = Rect(self.ui, -4, -1.2, 4, 1.2, (0, 0, 0, 1)); g.emit(4, (0, -11, 1), (0, 0, 0), .2, .1, (1, 1, 1, .5), .01, 1, 0); g.emit(4, (0, -11, 1), (0, 0, 0), .2, .1, (1, 1, 1, .5), .01, 1, 2)
         for i, k in enumerate(k for k in g.parts if k != "exterior"): n = g.part(k); n.setPos(-1.5 + i % 8 * .4, -12.5, .3 + i // 8 * .4); extra.append(n)
+        W = [self.view.falls[0], self.view.pour]; [(n.setPos(.6 * i, -11.2, 1.9 * i), n.show()) for i, n in enumerate(W)]           # water on the move has its own shader
         for x, y, z, h, cctv in ((0, -9.2, 1.6, 180, None), (0, -9.2, 1.6, 180, [0, 3, 5, 6]), (2.1, 4.6, 1.6, 0, None), (-1.9, 3.7, 1.5, 90, None), (0, 9.5, 1.6, 0, None), (0, 19, -.5, 0, None), (0, 7, 1.6, 180, None)):
             self.cam.setPosHpr(x, y, z, h, 0, 0); v = self.render.getRelativeVector(self.cam, V(0, 1, 0)); spot = dict(pos=(x, y, z), dir=tuple(v), col=(9, 9, 8), room=S.room_at(x, y), cos=.85); g.spots = [dict(spot), dict(spot)]; q = V(x, y, z) + v * 1.6
             for _ in range(2): T.update(.016, q.x, q.y, 0, h + 180, M.LOOK, .5, None, 2.5); C.update(.016, q.x + .5, q.y, h, 0, False, True, None, False, True); g.show_cctv(cctv); g.frame(.016, [1] * 9, [.3] * 7, {}, True); self.graphicsEngine.renderFrame()
-        g.show_cctv(None); T.show(False); T.on_step = step; C.np.removeNode(); cover.remove(); g.spots = []; [n.removeNode() for n in extra]
+        g.show_cctv(None); T.show(False); T.on_step = step; C.np.removeNode(); cover.remove(); [n.hide() for n in W]; g.spots = []; [n.removeNode() for n in extra]
 
     def quit(self): self.leave(False); self.save_settings(); raise SystemExit
 
@@ -317,7 +318,7 @@ class Game(ShowBase):
             wp = st.players.get(st.me); wp = wp and wp.wedges
             if room in q[3:5]: add(q[0], q[1], 1.15, "Close the door" if st.door[i] > .5 else "Pull out the wedge" if str(i) in e.get("wd", {}) else "Open the door" + (". X to wedge it" if wp else ""), lambda i=i: self.send(dict(k="door", i=i)), 1.9)
         for i in st.leaks: x, y, z, r = S.LEAKS[i]; add(x * .95, y, z, "Patch the leak" if i < S.CRACKS else "Seal the window", lambda i=i: self.start_job(work.Leak(self, i)), 2.2, r, .12)
-        if e.get("hw"): add(S.HATCH[0], S.HATCH[1], 2.05, "Hold the hatch shut", lambda: self.start_job(work.Hatch(self)), 1.6, S.CORRIDOR, .35)
+        if e.get("hw") or e.get("ho"): add(S.HATCH[0], S.HATCH[1], 2.05, "Wind the hatch shut" if e.get("ho") else "Hold the hatch shut", lambda: self.start_job(work.Hatch(self)), 1.6, S.CORRIDOR, .35)
         used = {p.hide for p in st.players.values()}
         for i, (x, y, _, q, k) in enumerate(S.HIDES):
             if i not in used and math.hypot(q[0] - me.x, q[1] - me.y) < 1.6: add(x, y, 1.1 if k == "locker" else .4, "Hide in the locker" if k == "locker" else "Hide under the bunk", lambda i=i: self.send(dict(k="hide", i=i)), 2.0, S.room_at(*q))
@@ -441,7 +442,9 @@ class Game(ShowBase):
     def ev_took(self, m): self.sfx("pickup", self.head(m["p"]), .8)
     def ev_bought(self, m): self.sfx("bell", None, .5); self.screens.say(f"{m['who']} bought {S.SHOP[m['i']][0].lower()}.")
     def ev_heal(self, m): self.sfx("pickup", self.head(m["p"]), .8, .8); m["by"] == self.st.me and setattr(self.view.hands, "heal", 1.0)
-    def ev_door(self, m): d = S.DOORS[m["i"]]; self.sfx("door_open" if m["o"] else "door_close", (d[0], d[1], 1.2), .9, 1, 12)
+    def ev_door(self, m):
+        d = S.DOORS[m["i"]]; self.sfx("door_open" if m["o"] else "door_close", (d[0], d[1], 1.2), .9, 1, 12); w = self.st.env["w"]; h = abs(w[d[3]] - w[d[4]])
+        if m["o"] and h > .15: self.sfx("splash", (d[0], d[1], .4), min(1, .4 + h * .5), .8, 18); math.hypot(d[0] - self.me.x, d[1] - self.me.y) < 3 and self.shake(min(.5, h * .4))
     def ev_flare(self, m): n = self.g.part("flare"); n.setPos(m["x"], m["y"], .03); self.st.flares.append(dict(x=m["x"], y=m["y"], t=20.0, n=n)); self.sfx("flare_start", (m["x"], m["y"], .2), .9)
     def ev_lure(self, m): p = self.head(m["p"]) or (m["x"], m["y"], 1.4); self.st.lures.append(dict(x=m["x"], y=m["y"], t=13.0, a=0.0, fx=p[0], fy=p[1])); self.sfx("pickup", p, .7, 1.4)
     def ev_luredead(self, m): self.st.lures = [f for f in self.st.lures if math.hypot(f["x"] - m["x"], f["y"] - m["y"]) > .1]; self.sfx("bash", (m["x"], m["y"], .2), .8, 1.5, 16); self.sfx("jar", (m["x"], m["y"], .2), .9, .7, 14); self.view.sparks(m["x"], m["y"], .2, 8)
@@ -506,7 +509,8 @@ class Game(ShowBase):
     def ev_seep(self, m): q = S.ROOMS[m["r"]]; p = ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .2); self.sfx("groan", p, .8, .7, 16); self.near_note(p[0], p[1], 7, f"The water in the {S.ROOM_NAMES[m['r']].lower()} turns black.")
     def ev_rise(self, m): self.sfx("pool_exit", (m["x"], m["y"], .1), .8, .75, 15)
     def ev_hatch(self, m): self.sfx("scrape", (*S.HATCH, 2.2), 1, 1.2, 24); self.near_note(*S.HATCH, 12, "The hatch in the corridor is turning.")
-    def ev_hatchopen(self, m): self.sfx("door_open", (*S.HATCH, 2.2), 1, .7, 30); self.sfx("splash", (*S.HATCH, .2), .8, 1.1, 20); self.sfx("growl", (*S.HATCH, 2), .8, .9, 16); self.taskMgr.doMethodLater(3.05, lambda t: self.st.phase == "night" and self.sfx("bash", (*S.HATCH, .1), .9, .7, 18) and None, "land"); self.near_note(*S.HATCH, 12, "The hatch is open.")
+    def ev_hatchopen(self, m): self.sfx("door_open", (*S.HATCH, 2.2), 1, .7, 30); self.sfx("splash", (*S.HATCH, .2), .8, 1.1, 20); self.sfx("growl", (*S.HATCH, 2), .8, .9, 16); self.taskMgr.doMethodLater(3.05, lambda t: self.st.phase == "night" and self.sfx("bash", (*S.HATCH, .1), .9, .7, 18) and None, "land"); self.near_note(*S.HATCH, 12, "The hatch is open and the sea pours in. Somebody has to wind it shut.")
+    def ev_hatchshut(self, m): self.sfx("door_close", (*S.HATCH, 2.2), 1, .8, 26); self.near_note(*S.HATCH, 12, "The hatch is shut.")
     def ev_driven(self, m):
         w = m["w"]; q = S.PORTHOLES[m["i"]]; p = (q[0] * 3.5, q[1], 1.5) if w == "window" else (*S.HATCH, 2.3) if w == "hatch" else (0, self.me.y, 0); self.sfx("hiss" if w != "water" else "tenant_call", p, .9 if w != "water" else .5, .8, 20)
         w != "water" and self.near_note(p[0], p[1], 7, "It let go of the window." if w == "window" else "The hatch is shut.")
@@ -614,9 +618,10 @@ class Game(ShowBase):
         if me.runs and me.stam <= .02: me.pant = 2.5
         me.pant = max(0, me.pant - dt)
         if me.placed and not me.dead and me.hide < 0:
-            ox, oy = me.x, me.y; me.x, me.y = S.collide(me.x + me.vx * dt, me.y + me.vy * dt, .27, self.view.door, s.pool > .5); v = math.hypot(me.x - ox, me.y - oy) / max(dt, 1e-4); d = v * dt; me.stride += d; L = 1.12 if me.runs else .58 if me.crouch else .78; me.bob += d / L * 2 * math.pi
+            ox, oy = me.x, me.y; tx, ty = S.stream(me.x, me.y, self.view.fl, self.view.door) if not me.using and not me.held and hasattr(self.view, "fl") else (0, 0); me.tow = (smooth(me.tow[0], tx, 5, dt), smooth(me.tow[1], ty, 5, dt))
+            me.x, me.y = S.collide(me.x + (me.vx + me.tow[0]) * dt, me.y + (me.vy + me.tow[1]) * dt, .27, self.view.door, s.pool > .5); v = min(math.hypot(me.vx, me.vy), math.hypot(me.x - ox, me.y - oy) / max(dt, 1e-4)); d = v * dt; me.stride += d; L = 1.12 if me.runs else .58 if me.crouch else .78; me.bob += d / L * 2 * math.pi
             if me.stride > L: me.stride = 0; self.sfx("wade" if depth > .05 else "run" if me.runs else "step", None, .22 if me.crouch else .42 if not me.runs else .62, 1); me.dip = .5 if me.runs else .25; depth > .05 and self.g.emit(10, (me.x, me.y, depth), (0, 0, 1.0), .12, .5, (.5, .6, .6, .5), .008, .6, 0, 9)
-        else: me.vx = me.vy = 0
+        else: me.vx = me.vy = 0; me.tow = (0.0, 0.0)
         if not self.job and not me.held: me.h += dx; me.p = clamp(me.p + dy, -84, 84)
         elif me.held and mon: a = math.degrees(math.atan2(-(mon[0] - me.x), mon[1] - me.y)); me.h += ((a - me.h + 180) % 360 - 180) * min(1, dt * 9); me.p = smooth(me.p, 24, 6, dt)
         me.dip = max(0, me.dip - dt * 1.8)
@@ -713,7 +718,9 @@ class Game(ShowBase):
         for i, f in enumerate(s.flares): L(f"f{i}", "flare_loop", (f["x"], f["y"], .2), .8, 1, 7)
         for i, f in enumerate(s.lures): L(f"r{i}", "bell_loop", (f["x"], f["y"], .2), .85 if f["a"] >= 1 else 0, 1.55, 24)
         if abs(self.current()) > .02: L("cur", "under_loop", None, .55 * abs(self.current())); L("cur2", "flood_loop", (4, me.y, 1), .5 * abs(self.current()), .7, 12)
-        if e.get("hw"): L("hatch", "servo_loop", (*S.HATCH, 2.2), min(1, .35 + abs(self.view.wd) * 6), .55 + .5 * e["hw"], 20)
+        if e.get("hw") and not e.get("ho"): L("hatch", "servo_loop", (*S.HATCH, 2.2), min(1, .35 + abs(self.view.wd) * 6), .55 + .5 * e["hw"], 20)
+        if e.get("ho"): k = .35 + .65 * e["ho"]; L("pour", "flood_loop", (*S.HATCH, 1.2), k, .72, 30); L("pour2", "leak_loop", (*S.HATCH, 2.1), .8 * k, .5, 18)
+        for i, q in self.view.rush.items(): q > .03 and L(f"d{i}", "flood_loop", (*S.DOORS[i][:2], .5), min(1, .25 + q * .5), .85, 14)
         if e.get("blk", -1) >= 0: q = S.ROOMS[e["blk"]]; L("blk", "bubble_loop", ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .1), 1, .55, 12)
         for r in e.get("gas", []): q = S.ROOMS[r]; L(f"g{r}", "leak_loop", ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, .3), .45, .55, 9)
         if rm in e.get("gas", []) and not me.dead: L("gasp", "pant_loop", None, .45, .85)
@@ -770,7 +777,7 @@ class Game(ShowBase):
         if e.get("o2", 100) < 45: w.append(f"Air {e['o2']:.0f}%")
         if e.get("hu", 100) < 55: w.append(f"Hull {e['hu']:.0f}%")
         e.get("gas") and w.append("Gas: " + ", ".join(S.ROOM_NAMES[i].lower() for i in e["gas"]))
-        off = [S.ROOM_NAMES[i].lower() for i, v in enumerate(e.get("br", [])) if not v]; off and w.append("No power: " + ", ".join(off)); wet = [S.ROOM_NAMES[l[3]].lower() for i, l in enumerate(S.LEAKS) if i in s.leaks and i < S.CRACKS]; wet and w.append("Leak: " + ", ".join(dict.fromkeys(wet))); gone = [S.ROOM_NAMES[S.LEAKS[i][3]].lower() for i in s.leaks if i >= S.CRACKS]; gone and w.append("Broken window: " + ", ".join(dict.fromkeys(gone))); self.warn.set("\n".join(w))
+        off = [S.ROOM_NAMES[i].lower() for i, v in enumerate(e.get("br", [])) if not v]; off and w.append("No power: " + ", ".join(off)); wet = [S.ROOM_NAMES[l[3]].lower() for i, l in enumerate(S.LEAKS) if i in s.leaks and i < S.CRACKS]; wet and w.append("Leak: " + ", ".join(dict.fromkeys(wet))); gone = [S.ROOM_NAMES[S.LEAKS[i][3]].lower() for i in s.leaks if i >= S.CRACKS]; gone and w.append("Broken window: " + ", ".join(dict.fromkeys(gone))); e.get("ho") and w.append("The hatch in the corridor is open"); self.warn.set("\n".join(w))
         busy = self.job or self.panel or me.held or me.hide >= 0 or not live; self.target = None
         if self.free() and not busy: self.scan()
         pr = ""

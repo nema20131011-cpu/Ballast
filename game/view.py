@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """Everything that moves or changes in the boat: doors, lockers, screens, the arm, water, items, bodies, hands and lights."""
 import math
 import random
@@ -97,6 +97,10 @@ class View:
         self.string = g.part("string"); self.drill = 0.0; self.drill_on = 0.0
         self.water = []
         for i, (x0, y0, x1, y1, _) in enumerate(S.ROOMS): w0, w1 = (x0 - .22 if x0 < -2 else x0 - .06), (x1 + .22 if x1 > 2 else x1 + .06); p = g.quad(w1 - w0, y1 - y0 + .2, d, g.sh_water); p.setPos((w0 + w1) / 2, (y0 + y1) / 2, 0); p.setShaderInput("wat", (1, 1, .45, 0)); g.blend(p, "transparent", 5); p.hide(); self.water.append(p)
+        self.falls = []; self.rush = {}                              # water that runs through a doorway, and how much of it
+        for _ in S.DOORS: p = g.fall(d, g.sh_fall); p.setShaderInput("fal", (1.7, .5, .45, 1)); g.blend(p, "transparent", 6); p.hide(); self.falls.append(p)
+        self.pour = d.attachNewNode("pour"); self.pour.hide()
+        for k, c in ((.30, 1.15), (.19, 1.6)): p = g.fall(self.pour, g.sh_fall, 41, 25, True); p.setScale(k, k, 1); p.setH(k * 900); p.setShaderInput("fal", (3.4, c, .40, 0)); g.blend(p, "transparent", 7)
         self.pool = g.quad(1.7, 1.7, d, g.sh_water); self.pool.setPos(0, 11.4, -.42); self.pool.setShaderInput("wat", (1.6, .6, .80, 0)); g.blend(self.pool, "transparent", 4)
         for sd, y, z, _ in S.PORTHOLES: a = math.asin((z - 1) / 3.6); p = g.quad(.5, .5, d, g.sh_glass); p.setPos(sd * (3.6 * math.cos(a) + .06), y, 1 + 3.6 * math.sin(a) + .02); p.setHpr(-90 * sd, 90, 0); p.setShaderInput("glass", (.012, .017, .016, .20)); g.blend(p, "transparent", 6)
         self.panes = []; self.shutters = []; self.cr = [0] * len(S.PORTHOLES)
@@ -244,9 +248,10 @@ class View:
         for s in self.spark: s[3] -= dt; pts.append(dict(pos=(s[0] * .97, s[1], s[2]), col=(3.4, 2.8, 1.8), room=min(6, S.room_at(max(-3.2, min(3.2, s[0])), s[1])), range=5))
         self.spark = [s for s in self.spark if s[3] > 0]; c = self.level[S.CONTROL]; pts.append(dict(pos=(2.55, 4.6, 1.4), col=(.16 * c, .24 * c, .22 * c), room=S.CONTROL, range=3)); c = self.level[S.LISTEN]; pts.append(dict(pos=(-2.62, 3.74, 1.2), col=(.10 * c, .26 * c, .14 * c), room=S.LISTEN, range=2.5)); pts.sort(key=lambda p: (p["pos"][0] - cp.x) ** 2 + (p["pos"][1] - cp.y) ** 2 - 60 * (p["range"] > 8)); g.points = pts[:6]
         # water
-        flood = env.get("w", [0] * 7); self.fl = [smooth(a, b, 1.5, dt) for a, b in zip(getattr(self, "fl", flood), flood)]
+        flood = env.get("w", [0] * 7); self.fl = [smooth(a, b, 4, dt) for a, b in zip(getattr(self, "fl", flood), flood)]
         bk = env.get("blk", -1); up = S.room_at(mon[0], mon[1]) if mon and mon[4] == M.RISE else -1; self.blk = [smooth(b, 1.0 if i in (bk, up) else 0.0, .9 if i in (bk, up) else .5, dt) for i, b in enumerate(getattr(self, "blk", [0.0] * 7))]
         for i, n in enumerate(self.water): z = self.fl[i]; (n.show(), n.setZ(z), n.setShaderInput("wat", (.8 + .9 * self.blk[i], 1 - .97 * self.blk[i], rig.lerp(min(.62, .15 + z * 1.6), .97, self.blk[i]), 0))) if z > .012 else n.hide()
+        self.running(dt, cp, env.get("ho", 0) if night else 0)
         for i, s in st.leaks.items():
             x, y, z, r = S.LEAKS[i]; a = self.r.random() * 6.28
             if abs(y - cp.y) > 14: continue                                                        # too far away to see, and there are only so many drops
@@ -290,6 +295,31 @@ class View:
         busy = env.get("busy", {}); self.drill_on = smooth(self.drill_on, 1.0 if "drill" in busy else 0.0, 1.2, dt); self.drill += dt * 300 * self.drill_on; self.string.setPos(0, 11.4, 2.45 - 3.6 * rig.ease(self.drill_on) + .01 * math.sin(t * 40) * self.drill_on); self.string.setH(self.drill % 360)
         self.screens(dt, st, room, night)
 
+    def running(self, dt, cp, ho):
+        """Water on the move: through the doorways from the higher side to the lower, out of the seams of shut doors, and down through the open hatch."""
+        g, r, fl = self.g, self.r, self.fl; self.rush = {}
+        for i, (x, y, ax, a, b) in enumerate(S.DOORS):
+            h = fl[a] - fl[b]; o = self.door[i]; n = self.falls[i]; lo, hi = min(fl[a], fl[b]), max(fl[a], fl[b]); to = b if h > 0 else a; q = S.ROOMS[to]
+            s = (1 if (q[0] + q[2]) / 2 > x else -1) if ax == "x" else (1 if (q[1] + q[3]) / 2 > y else -1); dx, dy = (s, 0) if ax == "x" else (0, s); near = math.hypot(x - cp.x, y - cp.y) < 11; h = abs(h)
+            if o > .3 and h > .03 and hi > .05:
+                self.rush[i] = h; L = min(1.7, .40 + 1.0 * h) * o; n.setShaderInput("fal", (1.0 + .9 * min(1, h), min(1, .30 + .8 * h), .45, 1)); top = min(hi, S.DOOR_H); n.show(); n.setPos(x - dx * .10, y - dy * .10, lo); n.setHpr((0 if s > 0 else 180) if ax == "y" else (-90 if s > 0 else 90), 0, 0); n.setScale(S.DOOR_W * min(1, o * 1.1), L + .10, max(.01, top - lo))
+                if near:
+                    v = 1.6 * math.sqrt(h); f = x + dx * L, y + dy * L; w = r.uniform(-.42, .42)
+                    g.emit(1 + int(5 * min(1, h)), (f[0] + dy * w, f[1] + dx * w, lo + .02), (dx * v * .5, dy * v * .5, .5 + v * .55), .07, .35, (.40, .47, .47, .40), .006, .7, 0, 7.0, lo)
+                    r.random() < dt * 60 * min(1, h * 2) and self.steam(f[0] + dy * w, f[1] + dx * w, lo + .06, (dx * v * .5, dy * v * .5, .35), 2)
+            else:
+                n.hide()
+                if o < .1 and h > .25 and near and r.random() < dt * 60 * min(1, h):                    # there is water behind this door
+                    w = r.choice((-.46, .46)) * r.uniform(.9, 1); z = r.uniform(lo, min(hi, S.DOOR_H - .1)); v = 1.5 * math.sqrt(max(.05, hi - z)); g.emit(2, (x + dx * .08 + dy * w, y + dy * .08 + dx * w, z), (dx * v, dy * v, 0), .01, .12, (.36, .43, .44, .50), .007, .8, 0, 8.0, lo)
+        hx, hy = S.HATCH; lv = fl[S.CORRIDOR]
+        if ho > .02:
+            k = min(1, .25 + ho); fall = max(.05, 2.16 - lv); self.pour.show(); self.pour.setPos(hx, hy, 2.16); self.pour.setScale(k * (1 + .05 * math.sin(self.t * 23)), k * (1 + .05 * math.sin(self.t * 19)), fall)
+            if abs(hy - cp.y) < 15:
+                a = r.random() * 6.28; c, s = math.cos(a), math.sin(a); g.emit(3, (hx + .31 * c * k, hy + .31 * s * k, 2.08), (.5 * c, .5 * s, -2.6), .03, .30, (.40, .47, .47, .40), .006, 1.0, 0, 9.0, lv)
+                g.emit(int(4 + 6 * k), (hx + .36 * c * k, hy + .36 * s * k, lv + .03), (1.5 * c * k, 1.5 * s * k, 1.7 * k), .05, .45, (.42, .49, .49, .42), .006, .8, 0, 8.0, lv)
+                r.random() < dt * 70 * k and self.steam(hx + .42 * c, hy + .42 * s, lv + .08, (1.1 * c, 1.1 * s, .35), 2)
+        else: self.pour.hide()
+
     def afloat(self, x, y):
         """How far the water lifts somebody off the floor. Doorways are lower than the water can get, so everybody has to dive through them."""
         r = min(6, S.room_at(x, y)); top = 1.76 if any(math.hypot(d[0] - x, d[1] - y) < .8 for d in S.DOORS) else S.ROOMS[r][4] - .15
@@ -310,8 +340,8 @@ class View:
             if i in gone and not busy: c[0].show(); c[1] = min(1.0, c[1] + dt * 5); c[0].setZ(S.PORTHOLES[i][2] + .55 * (1 - c[1]) ** 2)
             else: c[0].hide(); c[1] = 0.0
         # the hatch: the wheel follows what the host says, the lid falls open when it comes through
-        hw = env.get("hw", 0) if n else 0; v = self.turn; self.turn = smooth(self.turn, hw, 5, dt); self.wheel.setH(self.turn * 1080); op = st.mon and (st.mon[4] == M.LOWER or self.lidv > .5 and st.mon[4] != M.HIDDEN and math.hypot(st.mon[0] - S.HATCH[0], st.mon[1] - S.HATCH[1]) < 1.3); self.lidv = smooth(self.lidv, 1.0 if op else 0.0, 9 if op else 4, dt); self.lid.setR(96 * self.lidv); self.wd = (self.turn - v) / max(dt, 1e-3)
-        if (hw > .55 or self.lidv > .3) and self.r.random() < dt * (60 if op else 9): a = self.r.random() * 6.28; g.emit(1, (S.HATCH[0] + .34 * math.cos(a), S.HATCH[1] + .34 * math.sin(a), 2.12), (0, 0, -.4), .02, .1, (.34, .40, .42, .40), .006, 1.0, 0, 8.0, .01)
+        ho = env.get("ho", 0) if n else 0; hw = ho or env.get("hw", 0) if n else 0; v = self.turn; self.turn = smooth(self.turn, hw, 5, dt); self.wheel.setH(self.turn * 1080); op = ho > .02 or st.mon and st.mon[4] == M.LOWER; self.lidv = smooth(self.lidv, min(1.0, .12 + ho * 1.3) if ho > .02 else 1.0 if op else 0.0, 9 if op else 4, dt); self.lid.setR(96 * self.lidv); self.wd = (self.turn - v) / max(dt, 1e-3)
+        if hw > .55 and not ho and self.r.random() < dt * (60 if op else 9): a = self.r.random() * 6.28; g.emit(1, (S.HATCH[0] + .34 * math.cos(a), S.HATCH[1] + .34 * math.sin(a), 2.12), (0, 0, -.4), .02, .1, (.34, .40, .42, .40), .006, 1.0, 0, 8.0, .01)
         if n and env.get("blk", -1) >= 0 and self.r.random() < dt * 26: q = S.ROOMS[env["blk"]]; g.emit(2, (self.r.uniform(q[0] + .3, q[2] - .3), self.r.uniform(q[1] + .3, q[3] - .3), self.fl[env["blk"]] + .01), (0, 0, .5), .05, .15, (.02, .02, .025, .9), .014, .7, 0, 5.0, self.fl[env["blk"]])
         ids = {id(f) for f in st.lures}
         for i in [i for i in self.lures if i not in ids]: self.lures.pop(i).removeNode()

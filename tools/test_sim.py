@@ -42,6 +42,9 @@ class Bot:
             if m.state == "hatch": s.go(p, S.HATCH, 2.1, dt, fl) and s.do("hold")
             elif s.go(p, (q[0] * 2.0, q[1]), 2.1, dt, fl) and S.room_at(p.x, p.y) == q[3]: s.do("s", x=p.x, y=p.y, h=bearing(q[0] * 3.5 - p.x, q[1] - p.y), p=0, f=2)
             return
+        if getattr(w, "hatch", 0) > 0 and not danger and m.state != "lower" and s in sorted((b for b in s.crew if w.players[b.id].alive and w.players[b.id].hide is None), key=lambda b: math.hypot(w.players[b.id].x - S.HATCH[0], w.players[b.id].y - S.HATCH[1]))[:2]:
+            if p.station: s.do("exit")                             # the two who are nearest wind it shut
+            s.job = None; s.go(p, S.HATCH, 2.1, dt, fl) and s.r.random() < .75 and s.do("hold"); return
         gas = getattr(w, "gas", {}); r = S.room_at(p.x, p.y)
         if gas and not danger:                                    # nobody works in gas: out into the corridor, and wait for the air to clear
             if r in gas:

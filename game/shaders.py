@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """All GLSL. The layout of the boat is baked in from shared.py so that light can pass through open doors only."""
 from . import shared as S
 
@@ -182,6 +182,18 @@ void main() {
     vec3 V = normalize(eye - wp); float e = .03, h = hgt(wp.xy); vec3 N = normalize(vec3((h - hgt(wp.xy + vec2(e, 0))) / e * .05 * wat.x, (h - hgt(wp.xy + vec2(0, e))) / e * .05 * wat.x, 1.0)); int room = roomOf(vec3(wp.xy, max(wp.z, .1)));
     float fr = .02 + .98 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0); vec3 c = lighting(wp, N, vec3(0, 0, 1), V, vec3(.010, .020, .018) * wat.y, .07, 0.0, 1.0, room, .03) * 1.4 + amb[room].rgb * fr * .5;
     o = vec4(c, clamp(wat.z + fr * .5 + dot(c, vec3(.5)), 0.0, 1.0));
+}
+"""
+
+FALL_F = COMMON + """
+in vec3 wp; in vec3 wn; in vec2 uv; in vec3 vt; flat in vec4 vm; out vec4 o; uniform vec4 fal;   // speed, foam, alpha, how soft the sides are
+void main() {                                                     // water that falls: streaks that race down uv.y and break up into white
+    float t = misc.x * fal.x, y = uv.y * 2.2; vec3 V = normalize(eye - wp); int room = roomOf(vec3(wp.xy, max(wp.z, .1)));
+    float a = vnoise(vec3(uv.x * 7.0, y * 1.1 - t, 3.0)), b = vnoise(vec3(uv.x * 21.0, y * 2.0 - t * 1.3, 7.0)), c = vnoise(vec3(uv.x * 54.0, y * 5.0 - t * 1.6, 1.0));
+    float s = a * .42 + b * .36 + c * .22 + uv.y * .16, foam = smoothstep(.74 - fal.y * .27, 1.06 - fal.y * .27, s), x = uv.x + (a - .5) * .20 * fal.w;
+    float side = mix(1.0, smoothstep(.0, .16, x) * smoothstep(1.0, .84, x), fal.w), tail = mix(1.0, smoothstep(1.0, .80, uv.y + (b - .5) * .3), fal.w);
+    vec3 N = normalize(V + vec3(a - .5, c - .5, b - .2) * .9); vec3 col = lighting(wp, N, N, V, mix(vec3(.020, .042, .038), vec3(.25, .31, .30), foam), mix(.12, .75, foam), 0.0, 1.0, room, .03) + amb[room].rgb * foam * .2;
+    o = vec4(col, side * tail * mix(fal.z, .88, foam));
 }
 """
 

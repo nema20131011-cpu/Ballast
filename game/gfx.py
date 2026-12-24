@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """Rendering on top of Panda3D: loads the models, keeps the light list, runs the picture through the post effects."""
 import math
 import os
@@ -43,7 +43,7 @@ class Gfx:
     def __init__(self, base, quality="High", progress=lambda t: None):
         self.base = base; self.render = base.render; self.passes = []; self.time = 0.0; base.camLens.setNearFar(.045, 75)
         self.sh_static, self.sh_tenant, self.sh_crew = shader(G.STATIC_V, G.SURFACE), shader(G.BODY_V, G.TENANT_F), shader(G.BODY_V, G.CREW_F)
-        self.sh_water, self.sh_glass, self.sh_screen, self.sh_part = shader(G.STATIC_V, G.WATER_F), shader(G.STATIC_V, G.GLASS_F), shader(G.STATIC_V, G.SCREEN_F), shader(G.PART_VQ, G.PART_F); self.sh_decal = shader(G.DECAL_V, G.DECAL_F)
+        self.sh_fall = shader(G.STATIC_V, G.FALL_F); self.sh_water, self.sh_glass, self.sh_screen, self.sh_part = shader(G.STATIC_V, G.WATER_F), shader(G.STATIC_V, G.GLASS_F), shader(G.STATIC_V, G.SCREEN_F), shader(G.PART_VQ, G.PART_F); self.sh_decal = shader(G.DECAL_V, G.DECAL_F)
         self.sh_ds, self.sh_db = shader(G.DEPTH_S, G.DEPTH_F), shader(G.DEPTH_B, G.DEPTH_F)
         # light lists. the shaders read these arrays directly
         A = PTA_LVecBase4f.emptyArray
@@ -94,6 +94,12 @@ class Gfx:
         n = sub + 1; g = np.linspace(0, 1, n); X, Y = np.meshgrid(g, g, indexing="ij"); k = n * n; v = np.zeros((k, 15), np.float32); v[:, 0] = (X.ravel() - .5) * w; v[:, 1] = (Y.ravel() - .5) * h; v[:, 5] = 1; v[:, 6] = X.ravel(); v[:, 7] = Y.ravel(); v[:, 8:11] = 1; v[:, 12] = 7
         i = np.arange(k).reshape(n, n); q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4); t = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
         p = parent.attachNewNode(geom_node("quad", v, t, STATIC)); p.setShader(sh); p.setTwoSided(True); return p
+
+    def fall(self, parent, sh, m=3, k=12, tube=False):
+        """Water that shoots over an edge: one metre wide, from one metre up at y = 0 down to nothing at y = 1. Or a round column, one metre high, that hangs down from z = 0."""
+        X, Y = np.meshgrid(np.linspace(0, 1, m), np.linspace(0, 1, k), indexing="ij"); X, Y = X.ravel(), Y.ravel(); n = m * k; v = np.zeros((n, 15), np.float32); a = X * 2 * np.pi; r = 1 + .10 * Y + .16 * Y ** 6
+        v[:, :3] = np.stack([np.cos(a) * r, np.sin(a) * r, -Y], -1) if tube else np.stack([X - .5, Y, 1 - Y ** 2], -1); v[:, 3:6] = np.stack([np.cos(a), np.sin(a), a * 0], -1) if tube else (0, 0, 1); v[:, 6] = X; v[:, 7] = Y; v[:, 8:11] = 1; v[:, 12] = 7
+        i = np.arange(n).reshape(m, k); q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4); p = parent.attachNewNode(geom_node("fall", v, q[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3), STATIC)); p.setShader(sh); p.setTwoSided(True); return p
 
     def blend(self, p, bin="transparent", sort=0, add=False):
         p.setDepthWrite(False); p.setBin(bin, sort); p.hide(SHADOW)

@@ -49,6 +49,26 @@ while w.m.state == "hatch" and n < 400: [w.handle(i, dict(k="hold")) for i in (0
 check("two people are much faster", n * .05 < 4.5 and not w.m.inside, n * .05)
 w = world(4); force(w, "hatch"); run(w, 5); p = w.players[0]; p.x, p.y = 0, 0; ev = run(w, 11, lambda: w.handle(0, dict(k="hold"))); check("not from across the corridor", "hatchopen" in ev)
 w = world(4); force(w, "hatch"); p = w.players[0]; p.x, p.y = .1, 6.7; ev = run(w, 15); check("standing under it hurts", p.hp < 100)
+# ---- the sea comes in behind it until somebody winds the hatch shut
+def opened(night=4, players=2):
+    w = world(night, players); w.door_t = [0.0] * 9; w.door = [0.0] * 9; force(w, "hatch"); run(w, 13); n = 0
+    while w.hatch <= 0 and n < 100: run(w, .1); n += 1
+    assert w.m.state == "lower"; return w
+def away(w): run(w, 4.6); w.m.inside = False; w.m.set(M.HIDDEN, "out"); w.m.next_act = w.m.quiet = 9e9; w.flood = [0.0] * 7; [setattr(p, "hp", 1e9) for p in w.players.values()]; return w
+def wind(people, y=6.2):
+    w = away(opened(4, 4)); t = w.time; ev = []
+    for i in range(people): w.players[i].x, w.players[i].y = .3, y
+    while w.hatch > 0 and w.time - t < 30: ev += run(w, .1, lambda: [w.handle(i, dict(k="hold")) for i in range(people)])
+    return w, w.time - t, ev
+w = away(opened()); run(w, 3); a = w.flood[S.CORRIDOR]; check(f"the hatch stays open and the corridor fills up, {a:.2f} m in three seconds", w.hatch == 1 and a > .2 and w.env()["ho"] == 1)
+c = world(4); c.open_leak(S.CRACKS, S.WINDOW_FLOW); run(c, 3); check("much more comes in than through a broken window", a * S.AREA[S.CORRIDOR] > 2.2 * sum(f * k for f, k in zip(c.flood, S.AREA)))
+w, one, ev = wind(1); check(f"one person winds it shut in {one:.1f} s", 6 < one < 11 and "hatchshut" in ev and w.hatch == 0); f = sum(w.flood); w.pump = False; run(w, 5); check("   and then nothing more comes in", abs(sum(v * k for v, k in zip(w.flood, S.AREA)) - w.flood[S.CORRIDOR] * S.AREA[S.CORRIDOR]) < 9 and w.flood[S.CORRIDOR] <= f + .01)
+_, two, _ = wind(2); check(f"two people in {two:.1f} s", two < one * .6); w, far, ev = wind(1, 3.0); check("nobody can do it from further down the corridor", w.hatch == 1 and "hatchshut" not in ev)
+w = away(opened()); w.players[0].x, w.players[0].y = .3, 6.2; run(w, 4, lambda: w.handle(0, dict(k="hold"))); a = w.hatch; run(w, 4); check(f"the sea pushes it open again when nobody holds it {a:.2f} {w.hatch:.2f}", a < .6 and w.hatch > a + .1)
+w = opened(); w.players[0].x, w.players[0].y = .8, 6.0; run(w, 2, lambda: w.handle(0, dict(k="hold"))); check("not while it hangs in the opening", w.hatch == 1)
+w = away(opened()); force(w, "hatch"); check("through an open hatch it comes at once", w.m.state == "lower" and w.m.inside)
+w = world(4); force(w, "hatch"); run(w, 5); p = w.players[0]; p.x, p.y = .3, 6.2; run(w, 11, lambda: w.handle(0, dict(k="hold"))); check("a hatch that was held shut lets nothing in", w.hatch == 0 and max(w.flood) == 0)
+w = opened(); w.reset(); check("a new night starts with a shut hatch", w.hatch == 0)
 # ---- the shock and the rest
 for way in ("window", "hatch", "water"):
     w = world(4); w.leaks[8] = .5; w.flood[S.LAB] = .3; force(w, way); run(w, 2); check(f"current through the hull stops it at the {way}", w.m.shock() and w.m.state == "out" and not w.m.inside and w.m.wet == -1 and w.m.turn == 0); run(w, 2)

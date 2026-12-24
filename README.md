@@ -55,7 +55,9 @@ In the lobby the host can go back to any night you have reached, with **Previous
 
 - A leak grows until somebody patches it. A slip of the wrench makes it bigger.
 - A broken window is the worst leak there is. Sealing it takes long, and the water pushes back when you stop. Do it with two people.
-- Water runs through open doors. Shut them and it stays in one room.
+- Water runs through every open door until it stands equally high on both sides. The same water stands higher in a small room than in a big one. Shut the doors and it stays in one room.
+- When you open a door with a flooded room behind it, a wave comes out and the current takes you along. Water at the seams of a shut door warns you.
+- When the creature comes in through the hatch, the hatch stays open and the sea pours in, faster than through any window. Wind it shut, best with two people. As long as it is open, the creature can come back that way at once.
 - The bilge pump in the engine room drains the whole boat, but slowly.
 - Rooms fill up almost to the ceiling. Deep water is cold, and in the end there is no air left.
 

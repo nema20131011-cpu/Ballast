@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+- Water finds its level. It runs through every open door until it stands equally high in all rooms that are connected, and the same water stands higher in a small room than in a big one.
+- Open the door of a flooded room and a wave comes out. The current drags you along, away from the wave or through the door.
+- Shut doors hold the water back better than before. Water squirts out of the seams when a room behind a door is flooded, so look before you open it.
+- The hatch stays open when the creature has come in through it, and the sea pours in, nearly three times as fast as through a broken window. Somebody has to wind it shut. That takes one person about ten seconds, two people half of that, and the sea pushes it open again when nobody holds the wheel.
+- While the hatch is open, the creature can come back that way at once.
+- You can hold the wheel of the hatch with Space as well as with the left mouse button.
+
 ## 1.5.0
 
 - From night 5 on the game is much harder. The microscope made every specimen count as two, which made night 5 easier than night 4.

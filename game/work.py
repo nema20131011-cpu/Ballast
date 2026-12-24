@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """The jobs on board: claw arm, core drill, hydrophone, water sampler, microscope, patching leaks, and tearing yourself loose."""
 import math
 import random
@@ -199,17 +199,17 @@ class Leak(Job):
 
 
 class Hatch(Job):
-    """The wheel turns by itself. Pull it back; nobody can do that for long without a rest."""
+    """The wheel turns by itself. Pull it back; nobody can do that for long without a rest. The same wheel shuts the hatch again when it stands open."""
     def start(self):
-        self.st = 1.0; self.tired = False; self.st_t = 0.0; self.ring = Ring(self.ui, 0, .02, .20, self.np); self.ring.arc("o", 0, 360, 1, LINE, 3); [self.ring.hand(f"t{i}", i * 90, .88, 1, LINE, 3) for i in range(4)]; self.label("Hold the hatch shut", 0, .30, .05, BONE, "bold", CENTER)
-        self.rect(-.20, -.30, .20, -.285, (1, 1, 1, .12)); self.f = self.rect(-.20, -.30, .20, -.285, BONE); self.l = self.label("", 0, -.37, .046, DIM, "text", CENTER); self.keys("Hold the left mouse button to turn the wheel shut. Let go to rest. E to leave.")
+        self.st = 1.0; self.tired = False; self.st_t = 0.0; self.ring = Ring(self.ui, 0, .02, .20, self.np); self.ring.arc("o", 0, 360, 1, LINE, 3); [self.ring.hand(f"t{i}", i * 90, .88, 1, LINE, 3) for i in range(4)]; self.label("Wind the hatch shut" if self.g.st.env.get("ho") else "Hold the hatch shut", 0, .30, .05, BONE, "bold", CENTER, strip=True)
+        self.rect(-.20, -.30, .20, -.285, (1, 1, 1, .12)); self.f = self.rect(-.20, -.30, .20, -.285, BONE); self.l = self.label("", 0, -.37, .046, DIM, "text", CENTER, strip=True); self.keys("Hold the left mouse button or Space to turn the wheel shut. Let go to rest. E to leave.")
 
     def update(self, dt):
-        g = self.g; self.t += dt; v = g.st.env.get("hw", 0); pull = g.mouse_down and not self.tired; self.st = clamp(self.st + (-dt / 6 if pull else dt / 3)); self.st_t -= dt
+        g = self.g; self.t += dt; ho = g.st.env.get("ho", 0); v = ho or g.st.env.get("hw", 0); pull = (g.mouse_down or bool(g.held_key("space"))) and not self.tired; self.st = clamp(self.st + (-dt / 6 if pull else dt / 3)); self.st_t -= dt
         if self.st <= 0: self.tired = True
         if self.tired and self.st > .4: self.tired = False
         if pull and self.st_t < 0: self.st_t = .15; g.send(dict(k="hold")); g.view.hands.reach = .6
-        a = g.view.turn * 1080; [self.ring.hand(f"h{i}", (a + i * 120) % 360, 0, .97, RED if v > .7 else BONE, 5) for i in range(3)]; self.f.box(-.20, -.30, -.20 + .40 * self.st, -.285); self.l.set("Out of breath" if self.tired else "It gives way" if pull else "It is opening", GREEN if pull else RED)
+        a = g.view.turn * 1080; [self.ring.hand(f"h{i}", (a + i * 120) % 360, 0, .97, RED if v > .7 else BONE, 5) for i in range(3)]; self.f.box(-.20, -.30, -.20 + .40 * self.st, -.285); self.l.set("Out of breath" if self.tired else "It gives way" if pull and not ho else "It is closing" if pull else "The water pushes it open" if ho else "It is opening", GREEN if pull else RED)
         if self.t > .6 and not v or math.hypot(g.me.x - S.HATCH[0], g.me.y - S.HATCH[1]) > 1.7: self.over = True
 
 

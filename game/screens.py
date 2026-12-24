@@ -1,4 +1,4 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """The pages outside the night itself: menu, joining, lobby, settings, descent, result. Plain words on black, left aligned."""
 import math
 import random
@@ -12,8 +12,8 @@ from . import shared as S
 from .ui import BONE, CENTER, DIM, GREEN, INK, LEFT, LINE, OFF, RED, RIGHT, WHITE, Button, Entry, Label, Rect, Shade, Slider
 
 HOW = [("The job", "Each night your old research boat sits in a deeper cave. Collect specimens with the claw arm and the core drill, and record sounds on the hydrophone. Carry everything to the lab. When you have enough, pull the ballast lever in the control room and stay alive until you surface."),
-       ("The boat", "The generator charges the battery but it is loud. The scrubber cleans the air until its filter is used up. Leaks grow until somebody patches them, and they flood rooms. Shut the doors to hold the water back. The helm screen in the control room shows it all."),
-       ("The other one", "Something black and very tall lives outside. It gets in through the moon pool, the vents, the windows, flooded rooms and the hatch in the corridor. Most of these you can stop if you hear it in time. It hears running, drilling and the generator. It remembers where you hide. Light in its eyes and burning flares push it back, but not for long."),
+       ("The boat", "The generator charges the battery but it is loud. The scrubber cleans the air until its filter is used up. Leaks grow until somebody patches them, and they flood rooms. Water runs through every open door until it stands equally high on both sides, so shut the doors to hold it back. The helm screen in the control room shows it all."),
+       ("The other one", "Something black and very tall lives outside. It gets in through the moon pool, the vents, the windows, flooded rooms and the hatch in the corridor. It leaves the hatch open, and the sea pours in until you wind it shut. Most of these you can stop if you hear it in time. It hears running, drilling and the generator. It remembers where you hide. Light in its eyes and burning flares push it back, but not for long."),
        ("If you die", "You watch through the security cameras until the next night. You can tap on their speakers to warn the others, or to draw it away.")]
 KEYS = [("W A S D", "Walk"), ("Shift", "Run"), ("C", "Crouch"), ("E", "Use, take, open"), ("F", "Flashlight"), ("G", "Drop a flare"), ("H", "Use a bandage"), ("R", "Throw a noise maker, from night 2"), ("V", "Motion tracker, from night 4"), ("X", "Wedge a closed door, from night 6"), ("Q", "Drop what you carry"), ("T", "Talk on the intercom"), ("Space", "Hold your breath while hiding"), ("Esc", "Pause menu"), ("F11", "Full screen")]
 WHY = dict(crew="Nobody was left to bring the boat up.", hull="The hull gave way.", clock="Morning came before the work was done.", early="You blew the tanks and got away.")

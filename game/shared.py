@@ -1,9 +1,9 @@
-# Ballast 1.5.0
+# Ballast 1.6.0
 """Everything the server and the clients must agree on: the submarine's layout, rules, items, text."""
 import heapq
 import math
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 PORT = 47810
 MAX_PLAYERS = 6
 NIGHT_LEN = 660.0          # seconds of real time from 00:00 to 06:00
@@ -92,6 +92,31 @@ LEAK_MAX, WINDOW_FLOW = 1.6, 3.0                             # how big a neglect
 LEAK_HIT = .2                                                # what one good turn of the wrench takes off
 FLOOD_MAX, SWIM = 2.2, 1.3                                   # metres of water: the most a room can hold, and where your feet leave the floor
 HATCH = (0.0, 6.75)                                          # escape hatch in the corridor's ceiling
+HATCH_FLOW = 8.0                                             # what pours in while it stands open: nearly three broken windows
+AREA = [(x1 - x0) * (y1 - y0) for x0, y0, x1, y1, _ in ROOMS]      # floor of every room in square metres: the same water stands higher in a small one
+MEAN = sum(AREA) / len(AREA)
+SEAM = .008                                                  # how much of the doorway a shut door leaves open to the water
+
+
+def spill(a, b, gap):
+    """Cubic metres per second that run through a doorway from the higher water to the lower. a and b are the levels, gap how far the door stands open."""
+    hi = max(a, b); return 4.5 * DOOR_W * gap * hi * math.sqrt(abs(a - b))
+
+
+def stream(x, y, water, doors):
+    """Which way the water pulls at this place, in metres per second. Only near an open door with different levels on its two sides."""
+    u = v = 0.0; r = room_at(x, y)
+    if r > 6: return u, v
+    for (dx, dy, ax, a, b), o in zip(DOORS, doors):
+        d = water[a] - water[b]; k = math.hypot(dx - x, dy - y)
+        if o < .3 or abs(d) < .05 or k > 2.4 or (r != a and r != b): continue
+        s = min(2.6, 1.9 * math.sqrt(abs(d))) * o * min(1, 1.35 - k / 1.8) * min(1, (water[r] + .35 * max(0.0, abs(d) - .1)) / .45); s = max(0.0, s); up = r == (a if d > 0 else b)
+        if up and k > .35: u += (dx - x) / k * s; v += (dy - y) / k * s                                  # towards the door on this side
+        else:                                                                                          # and straight on behind it
+            i, j = (ROOMS[b if d > 0 else a][:2], ROOMS[b if d > 0 else a][2:4]); cx, cy = (i[0] + j[0]) / 2 - dx, (i[1] + j[1]) / 2 - dy
+            if ax == "x": u += s if cx > 0 else -s
+            else: v += s if cy > 0 else -s
+    return u, v
 WINDOW_BLOWS = 6                                             # so many blows and the glass is gone
 
 # things you can use: id -> (x, y, z, room, label)
@@ -145,7 +170,7 @@ FROM = dict(lure=2, sampler=3, tracker=4, scope=5, wedge=6, harpoon=7)
 NEW = {  # night: (what the crew gets, how it works), what the creature has learned
     2: ("Noise maker", "On the supply shelf. Throw it with R. It rings, and the creature goes to look.", "It breaks windows to get in. Shine on it and it lets go. It also hangs from ceilings and reaches out of vents."),
     3: ("Water sampler", "In the sampling bay. A bottle of water counts as a specimen, and the pump is quiet.", "It rises out of flooded rooms, so patch the leaks. It can grab you, and it writes messages with your friends' names."),
-    4: ("Motion tracker", "Take it out with V. It shows what moves near you, but it beeps.", "It opens the hatch in the corridor. Hold the wheel to keep it shut. It also cuts the lights before it comes in."),
+    4: ("Motion tracker", "Take it out with V. It shows what moves near you, but it beeps.", "It opens the hatch in the corridor. Hold the wheel to keep it shut. If it gets in, the sea pours in behind it until somebody winds the hatch shut. It also cuts the lights first."),
     5: ("Microscope", "On the bench in the lab. A specimen you have studied counts as two, so the company wants more.", "It breaks things in the engine room. From tonight on the creature, the sea and the boat are all much worse."),
     6: ("Door wedges", "On the supply shelf. Look at a closed door and press X. The door holds three times as long.", "Sometimes it only pretends to leave. It now takes three flares to drive it out."),
     7: ("Harpoon gun", "On the wall in the control room. One shot. A hit drives the creature out of the boat.", "It is faster now."),
